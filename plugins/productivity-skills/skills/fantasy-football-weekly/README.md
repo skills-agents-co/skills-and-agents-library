@@ -1,6 +1,6 @@
 # fantasy-football-weekly
 
-Version 1.5 (September 2026). Built against the Flaim connector as of that date; if Flaim's tools change, parts of this skill may need updating.
+Version 1.9 (December 2026). Built against the Flaim connector as of September 2026; if Flaim's tools change, parts of this skill may need updating.
 
 A Claude skill that writes a private weekly brief for your own fantasy football team (start/sit, waivers with FAAB bids, trades, league recap, draft review, and for dynasty leagues a weekly push-or-rebuild check) and keeps a small history of your league so its advice gets sharper each season.
 
@@ -14,7 +14,7 @@ A Claude skill that writes a private weekly brief for your own fantasy football 
 
 - **ESPN:** tested end to end (setup, history backfill, weekly brief).
 - **Sleeper:** tested end to end (setup, four-season history, weekly brief) on a dynasty superflex league.
-- **Yahoo:** untested. It should work, but expect rough edges. The skill will tell you when something behaves unexpectedly.
+- **Yahoo:** partly tested (setup, one-season backfill and a weekly brief on a 10-team redraft league with waiver priority). Keeper, auction and FAAB Yahoo leagues are still untested. The skill will tell you when something behaves unexpectedly.
 
 ## Getting started
 
@@ -24,7 +24,8 @@ Ask Claude for "my weekly fantasy brief". The first run lists your leagues, read
 
 - **First setup takes a while:** roughly 40–50 Flaim calls to backfill a league's history. Weekly runs after that are much lighter.
 - **Optional browser features** (ESPN league settings and projections, Sleeper per-player points) read the platforms' own web data through your logged-in browser. These aren't official, documented APIs and can change without notice. The brief works without them.
-- **Advice is decision support, not a guarantee.** It explains its reasoning so you can overrule it.
+- **Advice is decision support, not a guarantee.** It explains its reasoning so you can overrule it. Push back when you think it's wrong: it's built to change its answer for new facts, not for pressure, and to keep track of points you haven't answered.
+- **Fair play.** The brief uses only what every member of your league can see in the app. Flaim can return more on some platforms (on ESPN, other teams' trade offers); the skill never reads or stores it.
 
 ## Privacy
 

@@ -18,24 +18,32 @@ The user should never have to type in a setting the platform knows. Fill the who
 
 **The checklist.** Every line gets a value and a source:
 
-| Setting | ESPN | Sleeper |
-|---|---|---|
-| Teams, divisions | Flaim (teams); browser `scheduleSettings.divisions` | Flaim `totalRosters` |
-| Scoring: full scoring table, not just "PPR" | **browser** `scoringSettings.scoringItems` | Flaim `scoringSettings` (complete) |
-| Starting lineup, bench, IR, taxi | Flaim `roster.lineupSlotCounts` | Flaim `rosterPositions`, `leagueFormat.taxi`, `reserveSlots` |
-| Waiver system: FAAB or priority, budget, order reset, process days | **browser** `acquisitionSettings` | **browser** `waiver_type`, `waiver_budget`, `waiver_day_of_week`, `daily_waivers` |
-| Regular-season length, playoff teams, playoff start, seeding tiebreaker | Flaim `schedule.playoffSeedingRule`; **browser** `scheduleSettings.playoffTeamCount`, `matchupPeriodCount` | **browser** `playoff_teams`, `playoff_week_start`, `playoff_seed_type` |
-| Median / league-average game | n/a on ESPN | **browser** `league_average_match` |
-| Lineup lock | **browser** `rosterSettings.lineupLocktimeType` | per-game on Sleeper |
-| Trade deadline, review, vetoes | Flaim `tradeSettings` | Flaim `leagueFormat.tradeDeadlineWeek` |
-| Draft type, auction budget, keepers | Flaim `draftSettings`, `keeperSettings` | Flaim `leagueFormat` (+ `get_draft`) |
-| Pick trading, future pick ledger | none | Flaim `leagueFormat.pickTrading`, `tradedPicks` |
-| League format each season (redraft / keeper / dynasty) | Flaim `keeperSettings` | **browser** `settings.type` per season (0 redraft, 1 keeper, 2 dynasty) |
-| Draft each season: snake / linear / auction, rounds, budget, rookies-only or all players | Flaim `get_draft` per season (`draft.type`) + `draftSettings` | **browser** `/league/<id>/drafts` then `/draft/<id>`: `type`, `settings.rounds`, `settings.budget`, `settings.player_type` (1 = rookies only), `settings.reversal_round` |
+| Setting | ESPN | Sleeper | Yahoo (partly verified) |
+|---|---|---|---|
+| Teams, divisions | Flaim (teams); browser `scheduleSettings.divisions` | Flaim `totalRosters` | Flaim `numTeams`; divisions: **ask** |
+| Scoring: full scoring table, not just "PPR" | **browser** `scoringSettings.scoringItems` | Flaim `scoringSettings` (complete) | **ask** (or Yahoo's settings page in the user's logged-in browser); Flaim returns only `scoringType: "head"`, no table (verified) |
+| Starting lineup, bench, IR, taxi | Flaim `roster.lineupSlotCounts` | Flaim `rosterPositions`, `leagueFormat.taxi`, `reserveSlots` | Flaim `get_roster` `selectedPosition` (verified — derive slots from the roster); no taxi on Yahoo |
+| Waiver system: FAAB or priority, budget, order reset, process days | **browser** `acquisitionSettings` | **browser** `waiver_type`, `waiver_budget`, `waiver_day_of_week`, `daily_waivers` | Flaim **`usesFaab`** (verified: the reliable flag); budget, order reset and process days: **ask** |
+| Regular-season length, playoff teams, playoff start, seeding tiebreaker | Flaim `schedule.playoffSeedingRule`; **browser** `scheduleSettings.playoffTeamCount`, `matchupPeriodCount` | **browser** `playoff_teams`, `playoff_week_start`, `playoff_seed_type` | **ask** (browser: Yahoo settings page) |
+| Median / league-average game | n/a on ESPN | **browser** `league_average_match` | n/a on Yahoo |
+| Lineup lock | **browser** `rosterSettings.lineupLocktimeType` | per-game on Sleeper | **ask** |
+| Trade deadline, review, vetoes | Flaim `tradeSettings` | Flaim `leagueFormat.tradeDeadlineWeek` | Flaim `tradeEndDate`, `tradeRatifyType`, `tradeRejectTime` (verified) |
+| Draft type, auction budget, keepers | Flaim `draftSettings`, `keeperSettings` | Flaim `leagueFormat` (+ `get_draft`) | Flaim `draftType`, `isAuctionDraft`; keeper cost: **ask** (Yahoo returns no numeric cost) |
+| Pick trading, future pick ledger | none | Flaim `leagueFormat.pickTrading`, `tradedPicks` | Flaim `canTradeDraftPicks` (unverified); no pick-ownership ledger |
+| League format each season (redraft / keeper / dynasty) | Flaim `keeperSettings` | **browser** `settings.type` per season (0 redraft, 1 keeper, 2 dynasty) | **ask** |
+| Draft each season: snake / linear / auction, rounds, budget, rookies-only or all players | Flaim `get_draft` per season (`draft.type`) + `draftSettings` | **browser** `/league/<id>/drafts` then `/draft/<id>`: `type`, `settings.rounds`, `settings.budget`, `settings.player_type` (1 = rookies only), `settings.reversal_round` | Flaim `get_draft` per season; **ask** for anything it omits |
+| Rookie draft order for non-playoff teams (record, points for, max PF, lottery); dynasty/keeper only | ask, or work out from past drafts (see `dynasty-window.md`, section 4), then confirm once | work out from `slot_to_roster_id` vs last season's `wins`, `fpts`, `ppts`, then confirm once | **ask**, then confirm once |
+| FAAB tradeable | ask | past trades with `waiver_budget`, else ask | **ask** |
+
+**The Yahoo column is partly verified.** Cells marked *verified* were confirmed against a live 10-team redraft league in September 2026; the rest are still hypotheses from Flaim's documented behaviour. Yahoo keeper, auction and FAAB leagues remain untested entirely. Record what actually came back, answer the open questions at the end of `yahoo.md`, and write both into the profile's "Known data gaps".
+
+**Two Yahoo-only structural rules** (see `yahoo.md`): `team_id` is **not** stable across seasons, and the league ID changes every season — match seasons through `get_ancient_history`'s recurring key, and keep a per-season `team_id` → owner map.
 
 **Walk every season, not just this one.** Leagues change settings between years (a TE slot added, taxi introduced, scoring tweaked). Pull the checklist for each past season too and record a one-line **settings history** in the profile, so history is read against the rules that applied that year. On Sleeper every season is a separate league ID: follow `previous_league_id` back to the first season. This works the same for redraft, keeper and dynasty leagues. ESPN keeps one league ID and takes a season parameter.
 
 **Read the whole scoring table, then summarise what matters.** Points per reception, passing TD value, interception and fumble penalties, bonuses, TE premium, superflex or 2-QB, kicker and D/ST rules. These change player values, so the brief must use them: a 4-point passing TD league values QBs differently from a 6-point one.
+
+**When the platform's setting and the user's account of a rule disagree** (a trade deadline a week apart, a taxi setting looser than the house rule), record both in the profile with their sources. Don't pick one. When it matters, ask the user to check in the app.
 
 **Never infer a setting from activity.** A column of $0 bids doesn't mean waiver priority. A budget field doesn't mean FAAB is on: ESPN stores a $100 budget even when `isUsingAcquisitionBudget` is false. A non-null `faabBalance` doesn't settle it either. Read the setting itself.
 
@@ -47,11 +55,11 @@ Note leagues with no IR slots: players on IR then take up bench spots, which cha
 
 ## 3. Team and owner names
 
-**Default to team names.** They're always available and need nothing from the user. Offer, once, to record real owner names instead. If the user supplies them, key them to `team_id` (stable across seasons on ESPN; Sleeper and Yahoo give usernames).
+**Default to team names.** They're always available and need nothing from the user. Offer, once, to record real owner names instead. On Sleeper and Yahoo the platform already supplies them, so the offer is just "use the owner names the platform shows?"; on ESPN the user would supply them. Key owner names to `team_id`, which is stable across seasons on ESPN but **not on Yahoo**: there, record a per-season `team_id` → owner map.
 
 What each source can identify, so you don't promise more:
 
-- **Flaim:** Sleeper returns usernames (`teamOwners`). ESPN returns team names only. Yahoo is untested. **Flaim returns no email addresses on any platform.**
+- **Flaim:** Sleeper returns usernames (`teamOwners`). Yahoo returns an `ownerName` per team in `get_league_info` (verified). ESPN returns team names only. **Flaim returns no email addresses on any platform.**
 - **ESPN through the browser:** league members' display names (handles) and each team's `primaryOwner` member ID. No emails. Use handles only if the user asks for them; don't collect members' real names.
 
 Team names change every season, so ledgers always carry `team_id` and the history uses the name from that season.
@@ -86,9 +94,10 @@ Layout, one folder per league (or the folder the user points at, used directly):
 Ask only the questions that apply, a few at a time:
 
 - **Rules the platform doesn't enforce.** Keeper costs and limits, taxi eligibility beyond the platform setting (e.g. "never been on the active roster"), trade-review rules, house rules. Record them in the user's words.
+- **What every member can see in the app**, for anything the brief would otherwise read about rivals: whether other teams' failed waiver bids are shown, and whether accepted trades sit in a visible league vote. Record the answers in the profile. Until then, the brief treats both as private (see "Only what the league can see" in SKILL.md).
 - **Any checklist line every source failed on** (rare; see step 2).
 - **For dynasty/keeper:** the team's window (contending now, rebuilding, in between), picks traded away or acquired, players the user considers untouchable.
-- **Hard nos:** players they'll never roster, strategies they've ruled out.
+- **Hard nos:** players they'll never roster, strategies they've ruled out, assets they won't trade (a future year's picks, say). A no on an asset shapes the currency audit in `dynasty-window.md`. Never propose that asset, and don't ask the user to reconsider unless they raise it.
 - **Format preference:** prose paragraphs or compact bullets.
 - **Anything about the other owners** they want the brief to know. Optional.
 
@@ -98,7 +107,7 @@ Explain in two sentences what the platform keeps and what it doesn't (see `histo
 
 ## 7. Offer the weekly scheduled task
 
-For ESPN and Yahoo leagues this matters most: their transactions and bids can only be captured while they're live. Offer a weekly scheduled task (the day after waivers process) that runs the capture and writes the brief. A cloud-scheduled task can only write to Google Drive, or to a local folder if the task is set to require the user's computer.
+For ESPN and Yahoo leagues this matters most: their transactions and bids can only be captured while they're live. On Yahoo it's sharper still, since Flaim only ever shows the last 14 days. Offer a weekly scheduled task (the day after waivers process) that runs the capture and writes the brief. A cloud-scheduled task can only write to Google Drive, or to a local folder if the task is set to require the user's computer.
 
 ## Profile template
 
@@ -108,8 +117,8 @@ Use plain labelled lines, not YAML front matter: Google Docs converts a `---` bl
 
     ## League
     Platform: espn | sleeper | yahoo
-    League ID: <id>            (Sleeper: the recurring league id)
-    Team ID: <the user's team id>
+    League ID: <id>            (Sleeper: the recurring league id; Yahoo: the recurring key from get_ancient_history)
+    Team ID: <the user's team id>   (Yahoo: this season's; it can change)
     Format: redraft | keeper | dynasty
     Default league: yes | no
     Storage: <last location used; recommended first next run>
@@ -126,7 +135,7 @@ Use plain labelled lines, not YAML front matter: Google Docs converts a `---` bl
     ## Confirmed rules (from the user)
     ## Hard nos
     ## Team situation          (window, picks, core players; dynasty/keeper)
-    ## Owners                  (team_id → name, only if the user supplied them)
+    ## Owners                  (team_id → name, if owner names are used; Yahoo: one map per season)
     ## Known data gaps
 
 Keep the profile short. It's read on every run. After writing it to Drive, read it back and check the League section is still one line per field.

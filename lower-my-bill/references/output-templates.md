@@ -4,12 +4,18 @@ Fill in the brackets. Never leave a bracket in the answer. Delete any line
 that doesn't apply. Never point to a section that isn't there. Use plain words
 and short sentences. Never put a private number from Rule 2 in any of these.
 
+If the user acts for the account holder, say so in every script, message, and
+brief. Right after "Hi", say: "I'm not the account holder. I'm [the executor of their
+estate / acting under their power of attorney / here with their permission]."
+Write "the bill" and "the account", not "my bill" and "my account".
+
 ## Recommendation
 
 ```
 **[Stay / Negotiate / Switch / Change your plan].** [Reason, one or two sentences.]
 
-[If the bill shows trouble: the shutoff or past-due line goes above this one.]
+[If the bill shows trouble: the shutoff or past-due line goes above this one. With a shutoff or cancellation notice, leave the recommendation line out.]
+[Required when the bill is past due with no notice: "Pay the past-due balance or set up a payment plan first. Then [ask for a lower price / switch / change your plan]."[ When you compare another provider: "You still owe the balance after you leave."] If the answer is "stay", keep only the first sentence.]
 
 **What you pay now** ([bill type], [provider])
 
@@ -34,6 +40,7 @@ Contract: [terms, or "not on the bill"]
 
 [With only one option to price, drop the second column.]
 [When a quote says taxes are extra: "Both columns are before taxes. Taxes come on top."]
+[When only one side mentions taxes as included or lists them: "[The bill / The quote] doesn't mention taxes, so [provider] may cost more than this."[ If the user said they'd leave: "That's why I'm not giving you a walk-away number."]]
 [When either total is incomplete, leave out every line below that gives a first-year saving.]
 [Required when you compare two offers: what's different, how long the price lasts, the price after, and what the quote leaves out, taxes and fees included.]
 [Switch costs you couldn't price, as questions to ask. Say who to ask: the new provider about its fees and credit check, the current provider about a leaving fee, a lost discount, or an email address.]

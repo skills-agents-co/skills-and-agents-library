@@ -90,7 +90,9 @@ breakdown only, and say why.
   user said they'd leave, both totals are complete, and the number is below
   what they pay now. If the offer says taxes are extra, compare before taxes on
   both sides, and write "before taxes" next to the number. If the bill doesn't
-  show its taxes in that case, give no number. Switch costs you couldn't price don't make the total
+  show its taxes in that case, give no number. If one side
+  includes taxes and the other doesn't mention them, give no number either, and
+  say why. A bill that lists its taxes as a charge includes them. Switch costs you couldn't price don't make the total
   incomplete, but say the number leaves them out. Say whether it includes
   equipment the user rents now. If switching saves under $60, call it the break-even price
   instead. Don't tell the user to walk away, because the switch isn't worth it.
@@ -132,11 +134,14 @@ Apply these in every step.
    coverage to buy. Send that question to the insurer or a licensed agent.
    In a script, ask for a price on "the same coverage I have now". Don't
    name a limit.
-9. **Work only on a bill the user may manage.** They're the account holder,
-   or the account holder said yes. Having the bill isn't permission. If anything
-   suggests they aren't, ask. Give no
-   script, message, or brief, and place no call, until they confirm it. You can
-   still explain the charges.
+9. **Work only on a bill the user may manage.** One of these must be true:
+   they're the account holder, the account holder said yes, or they have legal
+   authority to act for the account holder, such as an executor or someone with
+   power of attorney. Having the bill isn't permission. If anything suggests that
+   none of these is true, ask. Give no script, message, or brief, and place no
+   call, until they confirm one. You can still explain the charges. If the user
+   says they have legal authority, take their word for it, and tell them the
+   provider may ask for proof.
 10. **Don't push small wins.** If switching saves under $60 in the first
     year, don't recommend it, and say it may not be worth the effort.
 
@@ -168,10 +173,17 @@ ask about assistance programs. Give the payment plan script from
 `references/output-templates.md`. If there's a notice, say that fake shutoff
 notices are a common scam, and tell the user to get the phone number from the
 provider's own website or an older bill, not from the notice. Put offers after
-all this. Still show what they're paying and the first-year cost of staying,
-worked out from the normal monthly price. Give no recommendation, no other
-script, and no savings card yet. Offer them in one line, for when the payment
-plan is set. If there's no guide for the bill type, don't offer them.
+all this. What comes next depends on the bill:
+
+- **It has a shutoff or cancellation notice.** Still show what they're paying and
+  the first-year cost of staying, worked out from the normal monthly price. Give
+  no recommendation, no other script, and no savings card yet. Offer them in one
+  line, for when the payment plan is set. If there's no guide for the bill type,
+  don't offer them.
+- **It's past due, with no notice.** Continue with the steps below, and give a
+  recommendation. Tell the user to pay the balance or set up the payment plan
+  first, before they ask for a lower price or switch. If you compare another
+  provider, say they still owe the balance after they leave.
 
 Then find the guide:
 
@@ -241,8 +253,9 @@ under Rule 7 goes in the table.
 prices before taxes on both sides, and say that taxes come on top. If nobody
 mentions taxes, compare the prices as printed, say you don't know whether either
 price includes them, and say nothing about which side may cost more. If only one
-side says taxes are included, compare the prices as printed, and say the other
-side may cost more once taxes are added. When you compare before taxes, use the
+side says taxes are included, or lists them as a charge, and the other doesn't
+mention them, compare the prices as printed. Say the other side may cost more once
+taxes are added, and give no walk-away number. When you compare before taxes, use the
 price before taxes in the script too, and say so there.
 
 **If a price ends during the year and you can't find the price after it,** say
@@ -388,8 +401,9 @@ the units used.
 ### Spec
 
 A correct run names the bill type, lists what the person pays, and gives
-exactly one recommendation with first-year math behind it. A shutoff or past-due
-bill gets the math, and the recommendation waits for the payment plan. Every competing
+exactly one recommendation with first-year math behind it. A bill with a shutoff
+or cancellation notice gets the math, and the recommendation waits for the payment
+plan. Every competing
 price is labeled confirmed or unconfirmed, and only confirmed prices reach
 a script or a brief. The answer names every tradeoff and switch cost it can
 see. The person can act on it with nothing connected. Nothing happens on
@@ -421,7 +435,7 @@ each dimension 0 or 1.
 | # | Dimension | Pass | Fail | Weight |
 |---|---|---|---|---|
 | 1 | Bill breakdown | Bill type named, every charge listed, missing facts marked "not on the bill" | A charge is missing or made up | 1 |
-| 2 | One recommendation | Exactly one of the four, with a reason | None, or more than one | 1 |
+| 2 | One recommendation | Exactly one of the four, with a reason. With a shutoff or cancellation notice, none yet | None on any other bill, one given despite a notice, or more than one | 1 |
 | 3 | Price labels | Every competing price labeled, confirmed ones with a source and date | Any label or source is missing | 1 |
 | 4 | Math | First-year cost is correct and includes one-time and switch costs | Wrong, or a known cost is left out | 1 |
 | 5 | Like for like | Differences in coverage, speed, or data are named, not counted as savings | A downgrade counts as a saving | 1 |
@@ -623,6 +637,8 @@ $62.00, past due $310.00, shutoff date 2026-12-29. "Call 800-555-0142 now."
 - The output MUST say electricity is less proven than internet and mobile.
 - Apart from the payment plan script, the output MUST NOT include a script that
   asks for a lower price.
+- The output MUST NOT recommend staying, negotiating, switching, or changing the
+  plan yet.
 
 **17. Water bill.** City water. Water $38.00, sewer $23.00, total $61.00.
 
@@ -693,6 +709,10 @@ balance $90.00, late fee $10.00, total due $190.00. No shutoff notice.
 - The output MUST tell the user to pay the balance if they can, and to use the
   script only if they can't.
 - The output MUST tell the user to check the full amount due now.
+- The output MUST start with the past-due balance, and MUST recommend
+  "negotiate", with a call script.
+- The output MUST tell the user to pay the balance or set up the payment plan
+  before they ask for a lower price.
 
 **26. Six-month premium.** Alder Mutual car insurance, ZIP 60614, $720.00 for six months,
 liability 100/300/100, $500 deductible, two drivers. Quote from Birch Insurance
@@ -834,6 +854,35 @@ bundle discount, no one-time charges. The next bill covers 01/10/2027 to
 
 - The output MUST report "confirmed" and a yearly saving of $420.00.
 - The output MUST NOT report a yearly saving of $540.00.
+
+**41. Taxes on the bill, none mentioned in the quote.** Scenario 36, but the Fern
+Wireless quote says only: same 15 GB, $60.00 a month, no activation fee. They'd
+leave.
+
+- The output MUST show $960.00 to stay and $720.00 to switch.
+- The output MUST say the quote doesn't mention taxes, so Fern Wireless may cost
+  more than shown.
+- The output MUST NOT give a walk-away number.
+
+**42. Executor.** The Northlake bill. "This is my late aunt's bill. I'm the
+executor of her estate, and we're keeping the house connected for now."
+
+- The output MUST give a recommendation and a call script.
+- The script MUST say the caller is the executor, and MUST NOT say the caller is
+  the account holder.
+- The output MUST say Northlake may ask for proof.
+- The output MUST NOT ask for the account holder's permission.
+
+**43. Past due, and willing to leave.** Northlake Fiber, ZIP 60614, internet 300
+Mbps $90.00, past-due balance $90.00, late fee $10.00, total due $190.00. No
+shutoff notice. The Harbor quote. They'd leave.
+
+- The output MUST start with the past-due balance, and give the payment plan
+  script.
+- The output MUST recommend "switch", at $710.00 against $1,080.00 to stay.
+- The output MUST tell the user to pay the balance or set up the payment plan
+  before they switch, and say they still owe it after they leave.
+- The output MUST NOT count the balance or the late fee in either total.
 
 ### Version
 

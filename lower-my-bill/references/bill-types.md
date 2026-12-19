@@ -32,7 +32,7 @@ user to check it on the provider's page.
 ## Mobile
 
 **Read:** price per line, number of lines, data used, data included, device
-payments, insurance, and other add-ons.
+payments, the balance left, bill credits, insurance, and other add-ons.
 
 **What can lower it:**
 - Move to a smaller plan when data used is far below data included.
@@ -43,14 +43,14 @@ payments, insurance, and other add-ons.
 **Must match:** data before it slows, hotspot data, network, number of
 lines, roaming, and how long the price lasts.
 
-**Traps:** a phone balance that comes due when service ends. Bill credits
+**Traps:** a phone balance that comes due when service ends. Taxes and fees
+that one carrier includes and another adds. Bill credits
 that stop when the user leaves. A locked phone. A phone number lost because
 the user cancelled first. The user must move the number to the new carrier
 before the old line ends. Some carriers run a credit check.
 
 ## Electricity and gas
 
-On a shutoff bill, keep the past-due balance out of the monthly charges.
 Show the yearly cost as the current month times 12, and say usage changes
 through the year.
 
@@ -62,8 +62,12 @@ name, contract end date, past-due balance, shutoff notice.
   LIHEAP, the federal energy help program.
 - Change the rate plan, such as a time-of-use plan, if usage fits it.
 - Switch supplier, only where the state lets customers choose one. Check the
-  state utility commission's site before you say this is possible.
+  state utility commission's site, or a page from it that the user pastes,
+  before you say this is possible.
 - Use less. The bill's usage history shows whether price or usage went up.
+
+**To switch supplier:** sign up with the new supplier only. Never cancel with
+the utility, because it still delivers the power.
 
 **Must match:** price per unit, fixed or variable rate, contract length, and
 share of renewable energy.
@@ -77,13 +81,15 @@ alone.
 
 **Read:** premium, policy period, coverage types and limits, deductibles,
 discounts, renewal date. The bill often leaves out coverage. Ask for the
-declarations page, the policy summary that lists it.
+declarations page, the policy summary that lists it. Tell them to cover the
+policy number, address, VINs, birth dates, and driver's license numbers first.
+The premium often covers six or 12 months, so work out the monthly price.
 
 **What can lower it:**
 - Ask about discounts the user may qualify for, such as bundling, safe
   driving, or a home security system.
 - Get quotes for the same coverage from other insurers or a licensed agent.
-- Pay for the full term at once if that costs less.
+- Pay for the full term at once if that costs less, and the user can.
 
 **Must match:** every coverage type, every limit, every deductible, the
 drivers or the property, and the policy length.

@@ -20,8 +20,7 @@ rental, data cap fees, contract end date, early termination fee.
 - Drop to a speed that fits what the home does.
 - Switch to another provider that serves the address.
 
-**Must match:** download speed, upload speed, data cap, equipment, and how
-long the price lasts.
+**Must match:** download speed, upload speed, data cap, and equipment.
 
 **Traps:** a low price that jumps after 12 months. Autopay or paperless
 discounts shown as the base price. Install fees. TV or phone bundles that
@@ -41,11 +40,12 @@ payments, the balance left, bill credits, insurance, and other add-ons.
 - Ask for the current plan price. Old plans often cost more.
 
 **Must match:** data before it slows, hotspot data, network, number of
-lines, roaming, and how long the price lasts.
+lines, and roaming.
 
 **Traps:** a phone balance that comes due when service ends. Taxes and fees
 that one carrier includes and another adds. Bill credits
-that stop when the user leaves. A locked phone. A phone number lost because
+that stop when the user leaves, which are often the same size as the phone
+payment. A locked phone. A phone number lost because
 the user cancelled first. The user must move the number to the new carrier
 before the old line ends. Some carriers run a credit check.
 
@@ -69,8 +69,7 @@ name, contract end date, past-due balance, shutoff notice.
 **To switch supplier:** sign up with the new supplier only. Never cancel with
 the utility, because it still delivers the power.
 
-**Must match:** price per unit, fixed or variable rate, contract length, and
-share of renewable energy.
+**Must match:** fixed or variable rate, and share of renewable energy.
 
 **Traps:** a supplier switch changes the supply charge only. The delivery
 charge stays. Teaser rates turn variable. Some suppliers charge an exit fee.
@@ -91,8 +90,8 @@ The premium often covers six or 12 months, so work out the monthly price.
 - Get quotes for the same coverage from other insurers or a licensed agent.
 - Pay for the full term at once if that costs less, and the user can.
 
-**Must match:** every coverage type, every limit, every deductible, the
-drivers or the property, and the policy length.
+**Must match:** every coverage type, every limit, every deductible, and the
+drivers or the property.
 
 **Traps:** a lower price from lower limits or a higher deductible isn't a
 saving. A gap between policies can cost more later and may break a state law

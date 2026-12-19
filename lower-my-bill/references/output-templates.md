@@ -4,10 +4,18 @@ Fill in the brackets. Never leave a bracket in the answer. Delete any line
 that doesn't apply. Never point to a section that isn't there. Use plain words
 and short sentences. Never put a private number from Rule 2 in any of these.
 
-If the user acts for the account holder, say so in every script, message, and
-brief. Right after "Hi", say: "I'm not the account holder. I'm [the executor of their
-estate / acting under their power of attorney / here with their permission]."
-Write "the bill" and "the account", not "my bill" and "my account".
+If the user acts for the account holder, the current provider must hear that first.
+Use this account holder line: "I'm not the account holder. [I'm the executor of their
+estate. / I'm acting under their power of attorney. / I have their permission.]"
+
+- **Call script, payment plan script, and chat message:** put it right after the first
+  "Hi". If the call script opens with "A caller contacted you", say "Hi" and this
+  line before that.
+- **Switch script and brief:** put it where the template says. Leave it out of what
+  the user says to a new provider, which has no account yet.
+- **In all of these:** change "my" to "the" when it's about the account, such as "the
+  bill", "the service", "the last day", and "the final bill".
+- **If the user is the account holder:** use none of this.
 
 ## Recommendation
 
@@ -149,11 +157,11 @@ Before you say yes, ask:
 - Can you send that to me in writing?
 
 [For mobile, use this in place of step 2:]
-2. Ask [new carrier] to move your phone number over. This usually closes the old line. Once calls and texts work, check with [current carrier] that the line is closed, and ask for the final bill.
+2. Ask [new carrier] to move your phone number over. This usually closes the old line. Once calls and texts work, check with [current carrier] that the line is closed, and ask for the final bill.[ If the user acts for the account holder: Start that call with the account holder line.]
 
 [For every other service:]
 2. Once the new service works, call [current provider]:
-"I'd like to cancel my [service]. What's my last day, what's my final bill, and do I need to return any equipment?"
+"[Account holder line, if the user acts for the account holder.] I'd like to cancel my [service]. What's my last day, what's my final bill, and do I need to return any equipment?"
 [For insurance, ask about a cancellation fee and a refund, not equipment.]
 
 Get the cancellation and any equipment return in writing.
@@ -203,6 +211,7 @@ better price. They use the switch script for the new provider.
 
 ```
 Please contact [provider] about lowering my [service] bill.
+[If the user acts for the account holder: [Account holder line] Tell [provider] that when you start.]
 
 What I pay now: $[monthly total] a month[ before taxes] for [plan]. [Promotion [ended / ends] [date].]
 What I want: [$[target] a month or less[ before taxes] for the same plan. Ask about new-customer and loyalty offers too. / For insurance: a lower price for the same coverage I have now. / For a plan change: a quote to [the change], at $[x] a month if that price is confirmed. / For electricity or gas: the rate plan that costs least for my usage, and any discount I qualify for. Name no supplier.]

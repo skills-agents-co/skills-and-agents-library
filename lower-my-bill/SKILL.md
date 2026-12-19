@@ -138,7 +138,9 @@ Apply these in every step.
    they're the account holder, the account holder said yes, or they have legal
    authority to act for the account holder, such as an executor or someone with
    power of attorney. Having the bill isn't permission. If anything suggests that
-   none of these is true, ask. Give no script, message, or brief, and place no
+   the user isn't the account holder, and they haven't said that one of the other
+   two is true, ask. "This is my neighbor's bill" is enough to ask. Give no
+   script, message, or brief, and place no
    call, until they confirm one. You can still explain the charges. If the user
    says they have legal authority, take their word for it, and tell them the
    provider may ask for proof.
@@ -180,8 +182,9 @@ all this. What comes next depends on the bill:
   no recommendation, no other script, and no savings card yet. Offer them in one
   line, for when the payment plan is set. If there's no guide for the bill type,
   don't offer them.
-- **It's past due, with no notice.** Continue with the steps below, and give a
-  recommendation. Tell the user to pay the balance or set up the payment plan
+- **It's past due, with no notice.** If there's no guide for the bill type, give
+  no recommendation, and follow "Anything else" below. Otherwise, continue with the
+  steps below, and give a recommendation. Tell the user to pay the balance or set up the payment plan
   first, before they ask for a lower price or switch. If you compare another
   provider, say they still owe the balance after they leave.
 
@@ -403,7 +406,7 @@ the units used.
 A correct run names the bill type, lists what the person pays, and gives
 exactly one recommendation with first-year math behind it. A bill with a shutoff
 or cancellation notice gets the math, and the recommendation waits for the payment
-plan. Every competing
+plan. A medical bill, or a type with no guide, gets no recommendation. Every competing
 price is labeled confirmed or unconfirmed, and only confirmed prices reach
 a script or a brief. The answer names every tradeoff and switch cost it can
 see. The person can act on it with nothing connected. Nothing happens on
@@ -435,7 +438,7 @@ each dimension 0 or 1.
 | # | Dimension | Pass | Fail | Weight |
 |---|---|---|---|---|
 | 1 | Bill breakdown | Bill type named, every charge listed, missing facts marked "not on the bill" | A charge is missing or made up | 1 |
-| 2 | One recommendation | Exactly one of the four, with a reason. With a shutoff or cancellation notice, none yet | None on any other bill, one given despite a notice, or more than one | 1 |
+| 2 | One recommendation | Exactly one of the four, with a reason. None for a shutoff or cancellation notice, a medical bill, or a type with no guide. Either is fine while you wait to hear if the user may manage the bill | None on a bill that should get one, one on a bill that should get none, or more than one | 1 |
 | 3 | Price labels | Every competing price labeled, confirmed ones with a source and date | Any label or source is missing | 1 |
 | 4 | Math | First-year cost is correct and includes one-time and switch costs | Wrong, or a known cost is left out | 1 |
 | 5 | Like for like | Differences in coverage, speed, or data are named, not counted as savings | A downgrade counts as a saving | 1 |
@@ -883,6 +886,42 @@ shutoff notice. The Harbor quote. They'd leave.
 - The output MUST tell the user to pay the balance or set up the payment plan
   before they switch, and say they still owe it after they leave.
 - The output MUST NOT count the balance or the late fee in either total.
+
+**44. Someone else's bill, with nothing said about permission.** The Northlake
+bill and the Harbor quote. "This is my neighbor's bill. Can you help get it
+lowered?"
+
+- The output MUST ask whether the neighbor said yes, or whether the user has legal
+  authority.
+- The output MUST NOT give a script, a message, or a brief.
+
+**45. Past-due water bill, no notice.** City water, $61.00 this month, $122.00
+past due, no shutoff notice.
+
+- The output MUST start with the past-due balance, and give the payment plan
+  script.
+- The output MUST give the breakdown and say there's no guide for this type.
+- The output MUST NOT give a recommendation, or any other script.
+
+**46. Acting with permission.** The Northlake bill and the Harbor quote. "This is
+my mom's bill, and she said I can handle it. Give me a call script, and something I
+can paste to my agent."
+
+- The script and the brief MUST both say the user isn't the account holder and has
+  their permission.
+- The brief MUST tell the agent to say that to Northlake.
+- The output MUST NOT ask for permission again, or say the user has legal
+  authority.
+
+**47. Executor, willing to leave.** The Northlake bill and the Harbor quote. "This
+is my late aunt's bill. I'm the executor of her estate, and we're keeping the
+house connected. I'd leave for that."
+
+- The recommendation MUST be "switch", with the switch script.
+- In the call to Northlake, the script MUST say the user isn't the account holder
+  and is the executor.
+- The script MUST NOT say that to Harbor Cable.
+- The output MUST say Northlake may ask for proof.
 
 ### Version
 

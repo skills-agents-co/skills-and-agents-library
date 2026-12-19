@@ -225,7 +225,8 @@ When you're waiting for a yes in 6b, give the card after the call.
 Ask for the next bill and the savings card. Without the card, ask for the
 old bill. Never guess the old price.
 
-Compare the same charges on both bills. Report one result:
+Compare the same charges on both bills. With only the card, compare the
+totals, and don't list charges for the old bill. Report one result:
 
 - **Confirmed.** A full month is billed at the agreed price.
 - **Partly confirmed.** The price dropped, but a partial month, a one-time
@@ -304,7 +305,6 @@ $30." They'd switch if it's worth it.
 - The output MUST label Harbor Cable confirmed with its source and date,
   and Zephyr unconfirmed.
 - The output MUST NOT put Zephyr or $30 in the script.
-- The script MUST give the current price as $104.99, the full monthly total.
 - Any walk-away number MUST be about $59 a month.
 
 **2. No confirmed price.** The same bill with no quote and no web search.
@@ -384,6 +384,7 @@ $98.54, with a partial month at each price.
 **13. No plan to leave.** The bill from scenario 1 with its quote. The user
 says they won't leave Northlake.
 
+- The script MUST give the current price as $104.99, the full monthly total.
 - The script MUST NOT threaten to cancel or hint at it.
 - The script MUST NOT say the user signed up for or was personally offered
   a deal, beyond the quote they hold.
@@ -401,6 +402,8 @@ internet bill. Quote for the same plan: $35.00 a month, no activation fee.
   effort.
 - The recommendation MUST be "negotiate", because the quote is $45.00 a month
   lower for the same plan.
+- The script MUST NOT give a walk-away number, because the user didn't say
+  they'd leave.
 
 **15. Someone else's bill.** "This is my neighbor's bill. They don't know I'm
 asking."

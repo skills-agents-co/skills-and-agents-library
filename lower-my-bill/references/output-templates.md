@@ -33,6 +33,7 @@ Contract: [terms, or "not on the bill"]
 
 [Required when you compare two offers: what's different, how long the price lasts, the price after, and what the quote leaves out.]
 [Switch costs you couldn't price, as questions to ask.]
+[Required when switching saves under $60 in the first year: "Switching would save about $[x] in the first year, so it may not be worth the effort."]
 [Required on a mobile bill when you compare another carrier: "If you ever switch: you can lose your phone number if you cancel first, so move the number before the old line ends. Keep the old service on until the new one works. Ask about a credit check, and check that your phone is unlocked."]
 
 **Prices I checked**

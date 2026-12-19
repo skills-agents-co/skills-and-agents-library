@@ -27,7 +27,7 @@ Contract: [terms, or "not on the bill"]
 |---|---|---|
 | Monthly charges x 12 | $[x] | $[x] |
 | One-time fees | $[x] | $[x] |
-| Cost to switch | none | $[x] |
+| Cost to switch | none | [$[x], "none known", or "not priced, see the questions below" only if you list them] |
 | Credits | -$[x] | -$[x] |
 | **Total** | **$[x]** | **$[x]** |
 
@@ -134,8 +134,8 @@ Please contact [provider] about lowering my [service] bill.
 
 What I pay now: $[full monthly total, with rentals and fees] a month for [plan]. [Promotion ended [date].]
 What I want: $[target] a month or less for the same plan.
-[Confirmed public price only: [provider] lists [plan] at $[x], checked [date]: [source].]
-[Personal quote only: I hold a written quote from [provider] for [plan] at $[x], dated [date].]
+[Confirmed public price only: [provider] lists [plan] at $[x] a month for [how long], plus [one-time fees], checked [date]: [source].]
+[Personal quote only: I hold a written quote from [provider] for [plan] at $[x] a month for [how long], plus [one-time fees], dated [date].]
 
 Limits:
 - Check with me before you accept anything.

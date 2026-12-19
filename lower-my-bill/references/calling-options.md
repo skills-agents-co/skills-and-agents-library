@@ -12,7 +12,8 @@ eight.
    or message a business for the user. Never install one.
 2. If there isn't one, say so and give the call script. Then offer the
    options below in one or two lines.
-3. If there is one, show all of this in one message:
+3. If there is one, show all of this in one message. Don't mention needing a
+   yes until after it. Say only what the tool's own description says it does.
    - who it will contact
    - what it costs, or "the tool doesn't say what it costs"
    - the data it will share

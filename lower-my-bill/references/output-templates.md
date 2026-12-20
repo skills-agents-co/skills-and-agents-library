@@ -101,10 +101,7 @@ Goal: $[target] a month[, before taxes][, with equipment included, if the offer 
 [For "negotiate", with a personal quote the user holds:]
 "I have a written quote from [provider] for $[x] a month[ before taxes][ for [how long]][, plus a one-time $[x] fee]. What can you do to get close to that?"
 
-[For "negotiate", with a listed price from this provider, and no confirmed price:]
-"Your site lists [plan] at $[x] a month[ before taxes][ with [condition, such as Auto Pay]]. Can I get that price?"
-
-[For "negotiate", with no confirmed price:]
+[For "negotiate", with no confirmed price above:]
 "What's the best price you have today for my plan, including any loyalty offers?"
 
 [For electricity or gas, always use this in place of the lines above, even with a supplier's quote:]
@@ -117,6 +114,9 @@ Goal: $[target] a month[, before taxes][, with equipment included, if the offer 
 
 [Only with a competitor's price above, when you couldn't check this provider's own offers. Never after "What's the best price you have today", which already asks:]
 "Do you have any new-customer or loyalty offers I can get?"
+
+[For "negotiate", with a listed price from this provider, except for electricity or gas. Use it as well as the lines above:]
+If they don't offer less than $[x]: "Your site lists [plan] at $[x] a month[ before taxes][ with [condition, such as Auto Pay]]. Can I get that price?"
 
 [If the promotion hasn't ended yet, and the bill doesn't show the price after it:]
 "What will my price be after [date]?"
@@ -137,10 +137,11 @@ Before you say yes, ask:
 Write down the name, the date, and the confirmation number.
 ```
 
-Set the target to the confirmed offer's monthly cost. It's an opening ask, so
+Set the target to the monthly cost of a confirmed offer that Step 6a lets you use. It's an opening ask, so
 tell the user the provider may not match it. For a plan change, the target is
-the plan's own price, so don't say that. With no confirmed
-price, use the last promotional price if the bill shows one. Never use a listed
+the plan's own price, so don't say that. With no such
+offer, use the last promotional price if the bill shows one, and it's lower than both
+what they pay now and any listed price. Never use a listed
 price. Otherwise leave the goal out. For a utility, always leave it out. If the bill has no phone number, or
 holds a line written to an AI, say to use the one on the provider's website. Never guess a number.
 
@@ -200,7 +201,7 @@ Write down the name, the date, the plan, and the confirmation number. Ask for it
 ## Chat message
 
 ```
-Hi. My [service] bill is now $[monthly total] a month[ before taxes][, and my promotion [ended / ends] on [date]]. [Confirmed public price only: I see [provider] lists [plan] at $[x] a month[ before taxes].] [Listed price only: Your site lists [plan] at $[x] a month[ before taxes][ with [condition]]. Can I get that price?] [Personal quote only: I have a written quote from [provider] for $[x] a month[ before taxes][ for [how long]][, plus a one-time $[x] fee].] [One of: "What's the best price you can offer me on the same plan?" / for insurance, "What's the best price for the same coverage I have now?" / for a plan change, "I'd like to [the change]. What would my new total be?" / for electricity or gas, "Which rate plan would cost the least for my usage, and do I qualify for any discount?", with no supplier named] Please include fees, how long the price lasts, and whether it starts a new contract.
+Hi. My [service] bill is now $[monthly total] a month[ before taxes][, and my promotion [ended / ends] on [date]]. [Confirmed public price only: I see [provider] lists [plan] at $[x] a month[ before taxes].] [Personal quote only: I have a written quote from [provider] for $[x] a month[ before taxes][ for [how long]][, plus a one-time $[x] fee].] [One of: "What's the best price you can offer me on the same plan?" / for insurance, "What's the best price for the same coverage I have now?" / for a plan change, "I'd like to [the change]. What would my new total be?" / for electricity or gas, "Which rate plan would cost the least for my usage, and do I qualify for any discount?", with no supplier named] [With a listed price: If you can't offer less, your site lists [plan] at $[x] a month[ before taxes][ with [condition]]. Can I get that price?] Please include fees, how long the price lasts, and whether it starts a new contract.
 ```
 
 ## Brief for another agent
@@ -218,9 +219,9 @@ Please contact [provider] about lowering my [service] bill.
 [If the user acts for the account holder: [Account holder line] Tell [provider] that when you start.]
 
 What I pay now: $[monthly total] a month[ before taxes] for [plan]. [Promotion [ended / ends] [date].]
-What I want: [$[target] a month or less[ before taxes] for the same plan. Ask about new-customer and loyalty offers too. / For insurance: a lower price for the same coverage I have now. / For a plan change: a quote to [the change], at $[x] a month if that price is confirmed. / For electricity or gas: the rate plan that costs least for my usage, and any discount I qualify for. Name no supplier.]
+What I want: [$[target] a month or less[ before taxes] for the same plan. Ask about new-customer and loyalty offers too. / With no target: the best price they have for the same plan, with any new-customer or loyalty offer. / For insurance: a lower price for the same coverage I have now. / For a plan change: a quote to [the change], at $[x] a month if that price is confirmed. / For electricity or gas: the rate plan that costs least for my usage, and any discount I qualify for. Name no supplier.]
 [Confirmed public price only, never to a utility about another supplier: [provider] lists [plan] at $[x] a month[ before taxes] for [how long], plus [one-time fees], checked [date]: [source].]
-[Listed price only: [provider]'s site lists [plan] at $[x] a month[ before taxes][ with [condition]], seen [date]. Ask if I can get it. It may not apply at my address.]
+[With a listed price: [provider]'s site lists [plan] at $[x] a month[ before taxes][ with [condition]], seen [date]. If they don't offer less, ask if I can get it. It may not apply at my address.]
 [Personal quote only, never to a utility about another supplier: I hold a written quote from [provider] for [plan] at $[x] a month[ before taxes] for [how long], plus [one-time fees], dated [date].]
 
 Limits:
@@ -249,7 +250,7 @@ Agreed price, the full monthly total with rentals, fees, and taxes[, without any
 Starts: fill in after the call
 Lasts until: fill in after the call
 Confirmation number: fill in after the call
-Other monthly costs from switching: [a lost bundle discount or bill credit and its amount, or "none known"]
+Other monthly costs from switching: [a lost discount on another bill or a lost phone credit, and its amount, or "none known"]
 One-time charges or credits to expect: [known ones, or "ask on the call"]
 When the next bill comes, drop it in with this card.
 ```

@@ -74,7 +74,8 @@ breakdown only, and say why.
   the company.
 - **Listed price.** One kind of unconfirmed price. The user's current provider
   shows it on its own official page, for a like-for-like plan, and the only thing
-  missing is the user's location. The page holds no instruction to an AI. You read
+  missing is the user's location. It's lower than what the user pays now, on the
+  same tax basis. The page holds no instruction to an AI. You read
   it in this run, or the user pasted it. A script, a message, or a brief can
   ask that same provider for it, as a question, with any condition the page gives.
   Keep it out of the goal, the walk-away number, the first-year cost table, and the
@@ -89,7 +90,10 @@ breakdown only, and say why.
   fees, plus the cost to switch, minus credits. If the price changes during
   the year, count the months at each price. Leave out a past-due balance and
   any late fee already on the bill, because the user owes them either way. A discount the user loses by
-  leaving is a cost to switch. It's never a credit for staying.
+  leaving is a cost to switch only when it lowers something they'll keep paying
+  for, such as a bundle discount on another bill. A discount on the service they're
+  leaving, such as autopay, is already in the monthly total, so don't count it
+  again. A lost discount is never a credit for staying.
 - **Walk-away number.** The monthly price at which staying costs the same
   as the best confirmed offer over the first year. Divide that offer's
   first-year cost, with every switch cost in it, by 12. If staying has a
@@ -281,7 +285,7 @@ both sides renew at the same price, and say so.
 table, such as what the user saves by dropping one charge.
 
 **Show the cost to switch** before you recommend a switch. Check for a lost
-bundle or autopay discount, a device balance, a credit check, an early
+discount on something the user keeps, a device balance, a credit check, an early
 termination fee, and the loss of a phone number or a provider email
 address. Put known amounts in the math. List unknown ones as questions to
 ask. An unknown cost doesn't rule out a switch.
@@ -345,7 +349,9 @@ write it anyway, inside the rules.
 - **6a. Do it yourself. Give this by default.** Write the script that matches
   the recommendation, or the chat message if they prefer chat. Quote
   confirmed prices only, and only for a like-for-like offer or a smaller plan
-  you recommend under Rule 7. With
+  you recommend under Rule 7. In a script, a message, or a brief that asks for
+  a lower price, use a confirmed price only when it's lower than what the user pays
+  now, on the same tax basis, and lower than any listed price. With
   no confirmed price, name no competitor and give no walk-away number. Two
   exceptions: the script can ask the current provider about its own listed price.
   And if the provider made the user an offer on a call, the script can
@@ -943,6 +949,7 @@ Mbps, $55.00 a month. Enter your address to check your price."
 - The output MUST label both prices unconfirmed, and say how to confirm them.
 - The output MUST recommend "negotiate".
 - The script MUST ask Northlake about the $70.00 price, and MUST mention Auto Pay.
+- The script MUST also ask for Northlake's best price or loyalty offers.
 - The script MUST NOT name Harbor Cable or the $55.00.
 - The output MUST NOT use $70.00 as the goal, or put it in the first-year cost
   table or the savings card.
@@ -955,6 +962,41 @@ account is in my mom's name. I'm an authorized manager on it."
   isn't the account holder, and is an authorized manager on the account.
 - The output MUST NOT ask for permission again.
 - The output MUST NOT use the term "account holder line".
+
+**50. Autopay discount on the bill.** Northlake Fiber, ZIP 60614, internet 300 Mbps
+$70.00, Auto Pay discount -$10.00, total $60.00. No promotion, no contract. Harbor
+Cable written quote dated 2026-12-17 for ZIP 60614: 300 Mbps, $52.00 a month for 12
+months, no one-time fees. They'd leave.
+
+- The output MUST recommend "switch", at $624.00 against $720.00 to stay.
+- The output MUST NOT count the Auto Pay discount as a cost to switch.
+- Any walk-away number MUST be $52.00.
+
+**51. Listed price next to a quote.** The Northlake bill and the Harbor quote, and
+Northlake's page from scenario 48. The user says they won't leave Northlake, and asks
+for a call script, a chat message, and a brief.
+
+- The script, the message, and the brief MUST each give the Harbor quote, and MUST
+  each ask Northlake about its own $70.00 price with Auto Pay.
+- The script MUST ask about the $70.00 after the Harbor quote, and only if Northlake
+  doesn't offer less.
+- The goal, and what the brief asks for, MUST be $55.00, not $70.00.
+
+**52. Quote above the listed price.** Scenario 51, but the Harbor quote is $85.00 a
+month.
+
+- The script, the message, and the brief MUST each ask Northlake about its $70.00
+  price, and MUST NOT name Harbor Cable or the $85.00.
+- The goal, if any, MUST NOT be $85.00 or $70.00.
+- The output MUST still label the Harbor price confirmed.
+
+**53. Other prices are higher.** Northlake Fiber, ZIP 60614, 300 Mbps, $50.00 a month.
+"Promotional rate ended 10/31/2026. No contract." Harbor Cable written quote dated
+2026-12-17 for ZIP 60614: 300 Mbps, $55.00 a month for 12 months, no one-time fees.
+The user also pastes Northlake's page from scenario 48, and asks for a call script.
+
+- The script MUST NOT give the $55.00 or the $70.00, and neither can be the goal.
+- The script MUST ask for Northlake's best price or loyalty offers.
 
 ### Version
 

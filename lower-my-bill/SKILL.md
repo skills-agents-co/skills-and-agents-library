@@ -81,7 +81,8 @@ breakdown only, and say why.
   Keep it out of the goal, the walk-away number, the first-year cost table, and the
   savings card. A competitor's price is never a listed price. When the answer is
   "switch" and a listed price is lower than the walk-away number, tell the user to
-  ask the current provider about it before they switch.
+  ask the current provider about it before they switch. Put that question in the
+  switch script, before the call to the new provider, and in the brief if they want one.
 - **Like-for-like.** The offer is the same or better on every item under
   "Must match" for that bill type. How long the price, the contract, or the
   policy lasts doesn't decide it. Name those as differences. A missing item
@@ -1031,6 +1032,17 @@ they'd leave Northlake if it's worth it, and asks only for a recommendation.
   they switch, and say a confirmed $70.00 may change the answer.
 - The output MUST NOT put the $70.00 in the first-year cost table or use it as the
   walk-away number.
+
+**56. Listed price in the switch script.** Scenario 55, but the user asks for the
+switch script and a brief to give another agent.
+
+- The switch script MUST ask Northlake about its $70.00 price with Auto Pay before
+  the call to Harbor Cable, and MUST tell the user to stop and check back if Northlake
+  confirms it.
+- That question MUST NOT name Harbor Cable or say the user is leaving.
+- The brief MUST ask Northlake about the $70.00 price, and MUST NOT make $70.00 or
+  $85.00 the goal.
+- The script MUST still tell the user to keep Northlake on until the new service works.
 
 ### Version
 

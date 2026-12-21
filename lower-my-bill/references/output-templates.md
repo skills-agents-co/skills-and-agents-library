@@ -154,6 +154,11 @@ holds a line written to an AI, say to use the one on the provider's website. Nev
 ```
 [Except for an electricity or gas supplier:] Keep [current provider] on, and keep paying it, until the new service works.
 
+[Required when [current provider]'s listed price is lower than the walk-away number, or, with no walk-away number, lower than the best offer's monthly price. Never for electricity or gas:]
+First, call or chat with [current provider]:
+"[Account holder line, if the user acts for the account holder.] Your site lists [plan] at $[x] a month[ before taxes][ with [condition, such as Auto Pay]]. Can I get that price? What's the total each month, with fees and taxes, how long does it last, and does it start a new contract?"
+Don't say yes yet. If they confirm it, stop here and tell me, because that may change my answer. If they say no, go to step 1.
+
 1. Call or chat with [new provider]:
 [With a public price:] "Your site lists [plan] at $[x] [a month / per kWh]. I saw it on [date]. Can you confirm that price[ for my address, except for mobile]?"
 [With a personal quote the user holds:] "I have a quote for [plan] at $[x] [a month / per kWh], dated [date]. Can you confirm that price[ for my address, except for mobile]?"
@@ -225,7 +230,7 @@ Please contact [provider] about lowering my [service] bill.
 What I pay now: $[monthly total] a month[ before taxes] for [plan]. [Promotion [ended / ends] [date].]
 What I want: [$[target] a month or less[ before taxes] for the same plan. Ask about new-customer and loyalty offers too. / With no target: the best price they have for the same plan, with any new-customer or loyalty offer. / For insurance: a lower price for the same coverage I have now. / For a plan change: a quote to [the change], at $[x] a month if that price is confirmed. / For electricity or gas: the rate plan that costs least for my usage, and any discount I qualify for. Name no supplier.]
 [Confirmed public price only, never to a utility about another supplier: [provider] lists [plan] at $[x] a month[ before taxes] for [how long], plus [one-time fees], checked [date]: [source].]
-[For "negotiate", with a listed price from this provider, never for electricity or gas: [provider]'s site lists [plan] at $[x] a month[ before taxes][ with [condition]], seen [date]. If they don't offer less than $[x], ask if I can get it. It may not apply at my address.]
+[For "negotiate", with a listed price from this provider, or for "switch", when the switch script asks about one. Never for electricity or gas: [provider]'s site lists [plan] at $[x] a month[ before taxes][ with [condition]], seen [date]. If they don't offer less than $[x], ask if I can get it. It may not apply at my address.]
 [Only when a confirmed price was left out because the listed price is lower: If they say the listed price isn't available, tell them I hold [a written quote from [provider] / a price from [provider]'s site] for $[x] a month[ before taxes], dated [date]. It isn't the goal.]
 [Personal quote only, never to a utility about another supplier: I hold a written quote from [provider] for [plan] at $[x] a month[ before taxes] for [how long], plus [one-time fees], dated [date].]
 

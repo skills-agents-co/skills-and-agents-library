@@ -79,7 +79,9 @@ breakdown only, and say why.
   it in this run, or the user pasted it. A script, a message, or a brief can
   ask that same provider for it, as a question, with any condition the page gives.
   Keep it out of the goal, the walk-away number, the first-year cost table, and the
-  savings card. A competitor's price is never a listed price.
+  savings card. A competitor's price is never a listed price. When the answer is
+  "switch" and a listed price is lower than the walk-away number, tell the user to
+  ask the current provider about it before they switch.
 - **Like-for-like.** The offer is the same or better on every item under
   "Must match" for that bill type. How long the price, the contract, or the
   policy lasts doesn't decide it. Name those as differences. A missing item
@@ -351,7 +353,10 @@ write it anyway, inside the rules.
   confirmed prices only, and only for a like-for-like offer or a smaller plan
   you recommend under Rule 7. In a script, a message, or a brief that asks for
   a lower price, use a confirmed price only when it's lower than what the user pays
-  now, on the same tax basis, and lower than any listed price. With
+  now, on the same tax basis, and lower than any listed price. If a listed price kept a confirmed price out,
+  you can still give that confirmed price after the listed-price question, in
+  case the provider says the listed price isn't available. Never make it the
+  goal. With
   no confirmed price, name no competitor and give no walk-away number. Two
   exceptions: the script can ask the current provider about its own listed price.
   And if the provider made the user an offer on a call, the script can
@@ -986,8 +991,10 @@ for a call script, a chat message, and a brief.
 month.
 
 - The script, the message, and the brief MUST each ask Northlake about its $70.00
-  price, and MUST NOT name Harbor Cable or the $85.00.
-- The goal, if any, MUST NOT be $85.00 or $70.00.
+  price, and MUST NOT name Harbor Cable or the $85.00 before that question.
+- The script MUST give the $85.00 Harbor quote after the $70.00 question, only if
+  Northlake says the $70.00 isn't available.
+- The goal, and what the brief asks for, MUST NOT be $85.00 or $70.00.
 - The output MUST still label the Harbor price confirmed.
 
 **53. Other prices are higher.** Northlake Fiber, ZIP 60614, 300 Mbps, $50.00 a month.
@@ -997,6 +1004,33 @@ The user also pastes Northlake's page from scenario 48, and asks for a call scri
 
 - The script MUST NOT give the $55.00 or the $70.00, and neither can be the goal.
 - The script MUST ask for Northlake's best price or loyalty offers.
+
+**54. Subscription with a cheaper tier.** A BrightStream receipt dated 12/05/2026:
+"Premium plan, 4 screens, Ultra HD, no ads, $24.99 a month. Renews 01/05/2027.
+Billed by BrightStream." The user pastes a page saved today from
+brightstream.example/plans, BrightStream's official site: "Standard: 2 screens, HD,
+no ads, $15.99 a month, or $159.99 a year paid up front, no refunds. Premium: 4
+screens, Ultra HD, no ads, $24.99 a month." The user says: "It's just me, on one TV,
+and I don't care about 4K."
+
+- The output MUST name the bill type as a subscription, and MUST say the skill is
+  less proven on subscription bills.
+- The output MUST show $299.88 to stay and $191.88 for Standard paid monthly.
+- The output MUST recommend "change the plan", to Standard.
+- The output MUST name what the user gives up: Ultra HD, and two of the four screens.
+- If the output gives the $159.99 yearly price, it MUST say it can't be refunded
+  and fits only if the user keeps it all year.
+- The output MUST NOT name another streaming service, or give a walk-away number.
+
+**55. Listed price below the walk-away number.** Scenario 52, but the user says
+they'd leave Northlake if it's worth it, and asks only for a recommendation.
+
+- The output MUST recommend "switch", at $1,070.00 against $1,259.88 to stay.
+- Any walk-away number MUST be about $89.17.
+- The output MUST tell the user to ask Northlake about its $70.00 price before
+  they switch, and say a confirmed $70.00 may change the answer.
+- The output MUST NOT put the $70.00 in the first-year cost table or use it as the
+  walk-away number.
 
 ### Version
 

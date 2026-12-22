@@ -1,7 +1,7 @@
 {
   "name": "finance-skills",
-  "version": "1.1.0",
-  "description": "Finance skills outside the month-end close, from board decks and invoices to subscriptions and vendor checks.",
+  "version": "1.2.0",
+  "description": "Finance skills outside the month-end close, from board decks and invoices to household bills, subscriptions, and vendor checks.",
   "author": {
     "name": "Skills and Agents Co",
     "url": "https://github.com/skills-agents-co"
@@ -11,6 +11,7 @@
   "keywords": [
     "finance",
     "invoices",
+    "bills",
     "subscriptions",
     "reporting",
     "vendors"

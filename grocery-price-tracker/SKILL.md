@@ -57,7 +57,7 @@ Do this before you read the first receipt. The log must stay outside this skill'
 
 ## Privacy
 
-If the person asks what happens to a receipt, say this. Claude reads what you share, the same as anything else in the chat. The price log stays in your folder. It's meant to hold only stores, dates, items, and prices. I leave out names, card digits, and street addresses, and the script blocks the common forms of card numbers and addresses. It can't spot a person's name. A receipt that waits for an answer sits in the `pending` folder until it's saved or deleted.
+If the person asks what happens to a receipt, say this. Claude reads what you share, the same as anything else in the chat. The price log stays in your folder. It's meant to hold only stores, dates, items, and prices. I leave out names, card digits, and street addresses. The script checks for card numbers and addresses as a backup, but it misses some, and it can't spot a person's name. With a Whole Foods PDF, the script reads the file and I don't, so that check is the only one. A receipt that waits for an answer sits in the `pending` folder until it's saved or deleted.
 
 Never say that receipts stay on the person's computer. Never copy the log to a public place.
 
@@ -82,12 +82,13 @@ python3 -B '<skill folder>/scripts/receipt_prices.py' --data-dir '<log folder>' 
 |---|---|
 | `add [flags] -- '<file>'` | Checks a receipt and saves it. Takes a Whole Foods PDF or a JSON file. |
 | `parse-wfm -- '<file>'` | Shows what a Whole Foods PDF says. Saves nothing. |
-| `items` | Lists logged items with numbers, 100 at a time. `items --from 101` shows the next ones. |
+| `items` | Lists logged items with numbers, 100 at a time. |
 | `link <number> <number> --as same\|size\|similar` | Saves a match the person confirmed. |
 | `name <number> -- '<json file>'` | Saves what a short name means. |
 | `report` | Shows price changes, the basket, cheaper stores, and swaps. The biggest differences come first. |
+| `report --item <number>` | Shows everything about one item. Use its number from `items`. |
 
-The script cuts long lists and says how many more there are. Add `--all` to `add`, `parse-wfm`, or `report` to see everything. Use it when the person asks about something the short list leaves out.
+The script cuts long lists and says how to see the next part, such as `items --from 101`. `add`, `parse-wfm`, and `report` take `--from` too. Ask for the next part only when you need it.
 
 Exit code 0 means done. Exit code 1 means a problem, and the script saved nothing. Exit code 2 means the script needs an answer from the person. If the message is "can't open file", the path to the script is wrong instead.
 
@@ -96,8 +97,9 @@ Exit code 0 means done. Exit code 1 means a problem, and the script saved nothin
 ### A Whole Foods order PDF
 
 1. Run `add` on the PDF. Don't open the PDF yourself. That keeps names and card digits out of the chat.
-2. If the person needs to make the PDF, tell them these steps. Open the order in Amazon, select **View all items**, then print the page to PDF.
+2. If the person needs to make the PDF, tell them these steps. Open the order in Amazon, select **View all items**, then print the page to PDF. Make one PDF for each order.
 3. If the computer has no `pdftotext`, say so. Ask for screenshots of the order, or offer to help install Poppler. Don't read the PDF another way.
+4. If the script says that a name looks like a personal detail, ask for screenshots of the order. They need every item, the date, and the totals. Ask the person to cover their name, address, and card digits first. Then follow the next section.
 
 ### Any other receipt: a screenshot, a photo, or pasted text
 
@@ -128,7 +130,7 @@ The JSON format:
 - **Several for one price, such as 3 for $5.00:** Set `quantity` to 3, `regular_price` to 1.67, and `paid` to 5.00. The script allows for the rounding.
 - **Units:** oz, lb, g, kg, fl oz, pt, qt, gal, ml, l, ct.
 - **Fees:** Put bag fees, bottle deposits, and other charges in `fees`. They're never items.
-- **`branch`:** Use a neighborhood, a city, or a store number. Never use a street address. Leave it out if you don't know it.
+- **`branch`:** Use a neighborhood, a city, or a store number, but only one of them. The script refuses "Store 1042 Union Square", because it looks like an address. Never use a street address. Leave it out if you don't know it.
 - **`subtotal_basis`:** Use `after_promotions` when the printed subtotal already has the sale prices taken off.
 - **`complete`:** Set it to false when the totals are missing or the list ends early. Leave out any total you can't see.
 - **Blurry or cut-off values:** Ask the person. The script never saves a receipt without a date.
@@ -137,7 +139,7 @@ The JSON format:
 
 - **The numbers don't match (exit 1).** Read the receipt again once. If you misread something, fix it and run `add` again. If the receipt really says that, tell the person which number is off and by how much. Don't save it.
 - **A field looks like a personal detail (exit 1).** Take the detail out of the JSON file right away, and run `add` again. If you can't, delete the file. If the field is only a product name, ask the person what to call it.
-- **The receipt is incomplete (exit 2).** Ask for the rest of the receipt first. If there isn't any, show the items and ask if they're right. If the script cut the list, use `--all` first. After a yes, add `--confirmed`. Those rows stay marked "unverified".
+- **The receipt is incomplete (exit 2).** Ask for the rest of the receipt first. If there isn't any, show the items and ask if they're right. If the script cut the list, use `--from` to see the rest first. After a yes, add `--confirmed`. Those rows stay marked "unverified".
 - **The store is new (exit 2).** Show the stores in the log. Ask if this is one of them or a new one. If it's one of them, use that name in the JSON. If it's new, add `--new-store`.
 - **The log already has this store and date (exit 2).** Show both lists and ask if it's the same trip. Use `--replace` for the same trip, which removes all the older rows from that store and date. Use `--separate` for a different trip.
 
@@ -148,7 +150,7 @@ Ask all the open questions in one message.
 - Tell the person how many items you saved, whether the totals match, and which folder holds the log.
 - The script may say an item has no size, or more than one. Ask the person for the total size.
 - After `--replace`, the script may say that a saved link or name no longer matches. Tell the person, and ask before you save it again.
-- For a short name, look for the same product in the `items` list. Suggest a `same` link if there is one.
+- After the last receipt, run `items` once. For each short name, look for the same product in the list. Suggest a `same` link if there is one.
 - If there's no match, ask what the item is. Write the answer to the `pending` folder as `{"name": "Organic whole milk", "size": 64, "unit": "fl oz"}`. Then run `name`. Leave out `size` and `unit` if the person doesn't know. The person's size also corrects one that the script read from the name.
 
 ## Suggest links
@@ -172,7 +174,7 @@ Run `items` once after the last `add`. Its numbers stay the same for every `link
 3. Say that prices come from past receipts, not today's shelf.
 4. Name the lines that the script marks unverified. If the top of the report counts unverified prices, say that too.
 5. Keep the regular price and the price paid apart. A sale that ends isn't a price increase.
-6. If the person asks about an item that isn't listed, run `report --all`.
+6. If the person asks about one item, find its number with `items`, then run `report --item <number>`.
 7. If the basket says "Not enough history yet", say so. Don't give a percentage. Suggest older receipts that have the same items.
 
 The basket number uses only items bought at the same store chain at least 28 days apart.

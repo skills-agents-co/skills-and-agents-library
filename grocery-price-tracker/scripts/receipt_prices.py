@@ -31,15 +31,19 @@ except ImportError:  # Windows
 OK, PROBLEM, ASK = 0, 1, 2
 CENT, HALF_CENT = Decimal("0.01"), Decimal("0.005")
 MAX_ITEMS, MAX_TEXT, MAX_BYTES = 300, 300, 1_000_000
-MAX_PDF_BYTES, MAX_PDF_PAGES, MAX_PDF_TEXT = 20_000_000, 50, 1_000_000
+MAX_PDF_BYTES, MAX_PDF_PAGES, MAX_PDF_TEXT, MAX_LINE = 20_000_000, 50, 1_000_000, 2_000
+MAX_VALUE = 1_000_000
 LOCK_SECONDS = 20
-# Limits on what one command prints. --all or --from shows the rest.
+# Limits on what one command prints. --from shows the next part.
 SHOW_ROWS, SHOW_ITEMS, SHOW_CHANGES, SHOW_ASKS, SHOW_NAME = 60, 100, 25, 20, 100
 MIN_BASKET_DAYS = 28
+# Two prices closer than this are the same. Converting sizes, such as grams to ounces, leaves tiny differences.
+NOISE = Decimal("0.00005")
 WFM = "Whole Foods Market"
 
-# STORE_ALIASES, UNIT_WORDS, SIZE_RE, and clean() decide how an item is stored. Saved links and names point at
-# those stored values. If one of them changes, old rows need a migration, or people lose their links.
+# STORE_ALIASES, UNIT_WORDS, SIZE_RE, MULTIPACK_RE, NUTRIENT_RE, and clean() decide how an item is stored. Saved
+# links and names point at those stored values. If one of them changes, old rows need a migration, or people lose
+# their answers.
 STORE_ALIASES = {
     "whole foods": WFM, "whole foods market": WFM, "whole foods mkt": WFM, "wfm": WFM,
 }
@@ -48,6 +52,7 @@ LOG_COLS = ["store", "branch", "date", "item", "size", "unit", "quantity", "sour
             "regular_price", "paid_amount", "regular_unit_price", "paid_unit_price"]
 ITEM_COLS = ("store", "item", "size", "unit")
 LINK_COLS = [f"{c}_{side}" for side in "ab" for c in ITEM_COLS] + ["kind"]
+LINK_KINDS = ["same", "size", "similar"]
 NAME_COLS = ["store", "item", "plain_name", "size", "unit"]
 
 RECEIPT_FIELDS = {"store", "branch", "date", "subtotal", "subtotal_basis", "item_savings",
@@ -80,33 +85,41 @@ MULTIPACK_RE = re.compile(
 NUTRIENT_RE = re.compile(r"\d\s*g\s+(?:of\s+)?(?:\w+\s+)?(?:protein|sugars?|fib(?:er|re)|carbs?|fat)\b", re.I)
 FRACTIONS = "\u00bc-\u00be\u2150-\u215e"
 
-# These patterns are a backstop. They can't spot a person's name, so SKILL.md tells Claude to leave names out.
+# These patterns are a backstop, and they miss some forms. The main protection is SKILL.md, which tells Claude to leave
+# personal details out. When a text could be an address or a product, the script refuses it.
 EMAIL_RE = re.compile(r"\S+@\S+\.\S+")
 CARD_RE = re.compile(
-    r"(?:[*\u2022]+\s?|#{2,}\s?|\.{2,}\s?|\bx{2,}[\s-]?|\bending\W+(?:(?:in|with)\W+)?x?"
+    r"(?:[*\u2022\u25cf\u2219]+\s?|#{2,}\s?|\.{2,}\s?|\bx{2,}[\s-]?|\bx|\bend(?:ing|s)\W+(?:(?:in|with)\W+)?x?"
+    r"|\blast\s+(?:4|four)\b(?:\W+digits\b)?\W*x?"
     r"|\b(?:visa|master\s?card|amex|american\s+express)\b(?:\W+[a-z]+){0,3}\W*x?"
-    r"|\b(?:discover|debit|credit|card)\b(?:\W+(?:card|debit|credit|no|number|ending|in|with))*\W*x?)\d{4}\b", re.I)
+    r"|\b(?:discover(?:\s+it)?|debit|credit|card|mc|ebt|account|acct)\b"
+    r"(?:\W+(?:card|debit|credit|no|number|ending|in|with))*\W*x?)\d{4}\b", re.I)
 LONG_NUMBER_RE = re.compile(
     r"\d(?:[\s().-]*\d){8,}|\b\d{3}-\d{4}\b"
-    r"|\b(?:order|member|membership|loyalty|rewards?|transaction|account|acct)\b\W*(?:(?:no|number|id)\b\W*)?\d{5,}",
-    re.I)
-STREET_START = r"\b\d{1,5}\s+(?:(?:\d+(?:st|nd|rd|th)|[a-z][\w.']*)\s+)"
-STREET_CLEAR = r"(?:street|avenue|ave|boulevard|blvd|road|rd|lane|ln|highway|hwy|parkway|pkwy)"
-STREET_SHORT = r"(?:st|drive|dr|circle|cir|court|ct|way|place|pl|terrace|plaza|square|sq)"
-# In an item name, a short word such as "St" or "Dr" counts only when nothing else follows it.
+    r"|\b(?:order|member|membership|loyalty|rewards?|transaction|trans|account|acct|receipt|invoice|reference|ref"
+    r"|phone)\b"
+    r"\W*(?:(?:no|number|id)\b\W*)?(?:[a-z]{1,4}-?)?\d{5,}", re.I)
+PO_BOX_RE = re.compile(r"\bp\.?\s*o\.?\s*box\W*\d", re.I)
+STREET_WORD = (
+    r"(?:street|str|st|avenue|ave|av|boulevard|blvd|road|rd|lane|ln|highway|hwy|parkway|pkwy|drive|dr|circle|cir|court"
+    r"|ct|way|place|pl|plaza|plz|terrace|ter|square|sq|trail|trl|loop|row|alley|pike|turnpike|tpke|expressway|expy"
+    r"|walk|path)\b")
+# A house number, up to four words, and a street word, with no comma in between.
+HOUSE_START = r"\b\d{1,6}[a-z]?\s+(?:(?:\d+(?:st|nd|rd|th)|[^\W\d_][\w.'\u2019-]*)\s+)"
 STREET_RE = re.compile(
-    rf"{STREET_START}{{1,4}}(?:{STREET_CLEAR}\b|{STREET_SHORT}\b\.?\s*(?:$|,|#|\d|(?:apt|unit|suite|ste|floor)\b))"
-    rf"|{STREET_START}{{0,3}}broadway\b", re.I)
-PLACE_STREET_RE = re.compile(rf"{STREET_START}{{1,4}}(?:{STREET_CLEAR}|{STREET_SHORT})\b", re.I)
-BRANCH_STREET_RE = re.compile(r"^\s*\d{1,5}\s+[A-Za-z]")
+    rf"{HOUSE_START}{{1,4}}{STREET_WORD}|{HOUSE_START}{{0,3}}(?:broadway|highway|hwy|avenue|ave|route|rte)\b", re.I)
+BRANCH_STREET_RE = re.compile(r"^\s*\d{1,6}\s+[A-Za-z]")
+# Food names that use a street word, and brand names that start with a number.
 FOOD_STREET_RE = re.compile(
-    r"\b(?:rocky\s+road|road\s+salt|milky\s+way|sesame\s+street|street\s+(?:corn|tacos?|food)|krispies?\s+squares?)\b", re.I)
-# Sizes that can't be the start of an address. "99 L Street" and "Apt 4G" can be part of one, so L and G aren't here.
-PLAIN_SIZE_RE = re.compile(r"(?<![\d./])\d+(?:\.\d+)?\s*(?:fl\.?\s*oz|fz|oz|ounces?|lbs?|ml|kg|pk)\b", re.I)
-# "Store 1042 Union Square" is a store number and a neighborhood. "Store 99 Fixture Ave" still counts as an address.
-STORE_PLACE_RE = re.compile(
-    r"(?:\b(?:store|shop|location|branch)\W*(?:(?:no|number)\b\W*)?|#\s*)\d{1,5}\s+"
-    r"(?=(?:[a-z][\w.']*\s+){1,3}(?:square|sq|plaza|place)\b\.?\s*(?:$|,))", re.I)
+    r"\b(?:rocky\s+road|pike\s+place|milky\s+way|sesame\s+street|street\s+(?:corn|tacos?|food)|krispies?\s+squares?"
+    r"|trail\s+(?:mix|bars?)|365\s+(?:by\s+whole\s+foods|everyday\s+value|organic)"
+    rf"|(?:st\.?\s+(?:louis|dalfour)|dr\.?\s+(?:pepper|bronner|praeger))(?!\s+{STREET_WORD}))\b", re.I)
+# Sizes that come before a name, as in "16 oz Moon Lane Butter". Units that can start a street name stay out of this
+# list, as in "99 L Street", "99 Pt Pleasant Ave", and "99 Pound Ridge Rd". "99 Pk Ave" and "99 ML King Blvd" aren't
+# sizes.
+PLAIN_SIZE_RE = re.compile(
+    r"(?<![\d./])\d+(?:\.\d+)?[\s-]*(?:(?:fl\.?\s*oz|fz|oz|ounces?|lbs?|kg|gal|gallons?|qt|quarts?|pint)\b"
+    rf"|(?:ct|pk|pack)\b(?!\W+{STREET_WORD})|ml\b(?!\W+king\b))", re.I)
 
 
 class Problem(Exception):
@@ -144,13 +157,12 @@ def check_text(value, where, kind="place", required=True):
 
 
 def has_street(value, kind):
-    """kind is item, place, or branch. Item names get more room, because food names use street words too."""
+    """kind is item, place, or branch. Sizes and food names come out of an item name first. The comma that replaces them
+    keeps the words on each side apart."""
     if kind == "item":
-        return bool(STREET_RE.search(PLAIN_SIZE_RE.sub(" ; ", FOOD_STREET_RE.sub(" ; ", value))))
-    value = STORE_PLACE_RE.sub("", value)
-    if STREET_RE.search(value) or PLACE_STREET_RE.search(value):
-        return True
-    return kind == "branch" and bool(BRANCH_STREET_RE.search(value))
+        value = PLAIN_SIZE_RE.sub(" , ", FOOD_STREET_RE.sub(" , ", value))
+    return bool(STREET_RE.search(value) or PO_BOX_RE.search(value)
+                or (kind == "branch" and BRANCH_STREET_RE.search(value)))
 
 
 def check_number(value, where, places=2, required=True, positive=False):
@@ -165,7 +177,7 @@ def check_number(value, where, places=2, required=True, positive=False):
         raise Problem(f"{where} must be a normal number.")
     if value < 0 or (positive and value == 0):
         raise Problem(f"{where} must be {'more than' if positive else 'at least'} zero.")
-    if value >= 1_000_000 or value != round(value, places):
+    if value >= MAX_VALUE or value != round(value, places):
         raise Problem(f"{where} is too big or has more than {places} decimal places.")
     return value
 
@@ -202,7 +214,8 @@ def read_size(name):
         unit = UNIT_WORDS[re.sub(r"[.\s]", "", word.lower())]
         dimension, factor = UNITS[unit]
         found.setdefault((dimension, Decimal(number) * factor), (Decimal(number), unit))
-    found = {k: v for k, v in found.items() if v[0] > 0}
+    # A number this big is an item code, not a size.
+    found = {k: v for k, v in found.items() if 0 < v[0] < MAX_VALUE}
     if len(found) > 1 or (found and (MULTIPACK_RE.search(name) or NUTRIENT_RE.search(name))):
         return None, "", "size_unclear"
     if not found:
@@ -308,15 +321,25 @@ def total_problems(receipt):
     promotions = sum((i["promotion"] for i in items), Decimal(0))
     paid = sum((i["paid"] for i in items), Decimal(0))
     subtotal = paid if receipt["subtotal_basis"] == "after_promotions" else sum(map(line_total, items), Decimal(0))
-    # A store can count all, some, or none of the fees in the subtotal. The total still has to match exactly.
-    checks = [
-        ("Subtotal", subtotal, receipt["fees"], receipt["subtotal"]),
-        ("Item savings", promotions, 0, receipt["item_savings"]),
-        ("Total", paid - receipt["order_discount"] + receipt["tax"] + receipt["fees"], 0, receipt["total"]),
-    ]
-    return [f"{label}: the items add up to ${mine:.2f}, but the receipt says ${printed:.2f} "
-            f"(off by ${abs(mine - printed):.2f})."
-            for label, mine, room, printed in checks if printed is not None and not mine <= printed <= mine + room]
+    fees, discount = receipt["fees"], receipt["order_discount"]
+    checks = [("Subtotal", subtotal, receipt["subtotal"]), ("Item savings", promotions, receipt["item_savings"]),
+              ("Total", paid - discount + receipt["tax"] + fees, receipt["total"])]
+    out = []
+    for label, mine, printed in checks:
+        if printed is None or printed == mine or (label == "Subtotal" and subtotal_fits(receipt, mine)):
+            continue
+        out.append(f"{label}: the items add up to ${mine:.2f}, but the receipt says ${printed:.2f} "
+                   f"(off by ${abs(mine - printed):.2f}).")
+    return out
+
+
+def subtotal_fits(receipt, mine):
+    """A store can take the order discount off before the subtotal, and count all or none of the fees in it. It can also
+    count some of the fees, but only a printed total can prove that."""
+    fees, extras = receipt["fees"], {receipt["subtotal"] - mine, receipt["subtotal"] - mine + receipt["order_discount"]}
+    if receipt["total"] is None:
+        return bool(extras & {Decimal(0), fees})
+    return any(0 <= extra <= fees for extra in extras)
 
 
 # ---------- Whole Foods PDFs ----------
@@ -326,7 +349,8 @@ def pdf_to_text(path):
         raise Problem("The PDF is over 20 MB, so the script won't read it.")
     tool = shutil.which("pdftotext") or "/opt/homebrew/bin/pdftotext"
     try:
-        done = subprocess.run([tool, "-layout", "-l", str(MAX_PDF_PAGES), str(path), "-"], capture_output=True, timeout=60)
+        done = subprocess.run([tool, "-layout", "-l", str(MAX_PDF_PAGES), str(path), "-"],
+                              capture_output=True, timeout=60)
     except FileNotFoundError:
         raise Problem("This computer doesn't have pdftotext, so the script can't read the PDF. Share screenshots "
                       "of the order instead. Or install Poppler, a free tool that includes pdftotext.") from None
@@ -345,7 +369,8 @@ NOISE_RE = re.compile(r"^(https?://.*|Order Details\s+\d+/\d+/\d+.*|Page \d+ of 
                       r"Deliver to\b[^$]*|Your Account\b[^$]*|(?:.*\s)?Hello,[^$]*)$")
 END_RE = re.compile(r"^(Collapse|View all items|Need help with this order\?|Purchase Summary)")
 PRICE_LINE_RE = re.compile(r"^(.+?)\s+\$([\d,]+\.\d{2})$")
-QTY_RE = re.compile(r"^Qty:\s*(\d+(?:\.\d+)?)\s*(lb|oz|kg|g)?\s*@\s*\$([\d,]+\.\d{2})\s*(each|/\s*(?:lb|oz|kg|g))$", re.I)
+QTY_RE = re.compile(r"^Qty:\s*(\d+(?:\.\d+)?)\s*(lb|oz|kg|g)?\s*@\s*\$([\d,]+\.\d{2})\s*(each|/\s*(?:lb|oz|kg|g))$",
+                    re.I)
 PROMO_RE = re.compile(r"^\$([\d,]+\.\d{2}) promotions? applied$", re.I)
 
 
@@ -359,6 +384,10 @@ def parse_wfm_text(text):
     lines = [line for line in lines if line]
     if "Items in your order" not in lines or not any("Whole Foods Market" in line for line in lines):
         raise Problem("This doesn't look like a Whole Foods order page.")
+    if lines.count("Items in your order") > 1 or lines.count("Purchase Summary") > 1:
+        raise Problem("This PDF holds more than one order. Make a separate PDF for each order.")
+    if max(map(len, lines)) > MAX_LINE:
+        raise Problem("The PDF has a line that's too long to be part of an order.")
     raw = {"store": WFM, "branch": None, "date": None, "subtotal": None, "item_savings": None,
            "fees": None, "total": None, "complete": True, "items": []}
     for line in lines:
@@ -395,6 +424,8 @@ def parse_wfm_text(text):
                 raise Problem(f"The receipt has more than {MAX_ITEMS} items.")
         elif item and "quantity" not in item:
             item["name"] += " " + line
+            if len(item["name"]) > MAX_TEXT:
+                raise Problem(f"Item {len(raw['items'])} name is longer than {MAX_TEXT} characters.")
     raw["items"] = [i for i in raw["items"] if key(i["name"]) != "bag fee"]
 
     if "Purchase Summary" in lines:
@@ -426,7 +457,7 @@ def load_json(path):
     if path.stat().st_size > MAX_BYTES:
         raise Problem("The JSON file is too big.")
     try:
-        return json.loads(path.read_text(encoding="utf-8"), parse_float=Decimal, parse_constant=reject)
+        return json.loads(path.read_text(encoding="utf-8-sig"), parse_float=Decimal, parse_constant=reject)
     except (ValueError, InvalidOperation, RecursionError):
         raise Problem("The file isn't valid JSON.") from None
 
@@ -482,9 +513,12 @@ def try_lock(handle):
 
 
 @contextlib.contextmanager
-def locked(data):
+def locked(data, create=False):
     """Lets one command at a time change the log, so receipts added together all stay."""
-    data.mkdir(parents=True, exist_ok=True)
+    if create:
+        data.mkdir(parents=True, exist_ok=True)
+    elif not data.is_dir():
+        raise Problem(f"There's no price log in {data}. Check the folder.")
     if fcntl:
         handle = os.open(data, os.O_RDONLY)
     else:
@@ -502,7 +536,6 @@ def locked(data):
 
 
 def write_rows(path, columns, rows):
-    path.parent.mkdir(parents=True, exist_ok=True)
     fd, temp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", newline="", encoding="utf-8") as handle:
@@ -534,24 +567,37 @@ def stored_size(size, unit):
     """Checks a size and unit from a CSV file. Returns the size, or None when both are empty."""
     if not size and not unit:
         return None
-    if unit not in UNITS or not 0 < Decimal(size) < 1_000_000:
+    if unit not in UNITS or not 0 < Decimal(size) < MAX_VALUE:
         raise ValueError
     return Decimal(size)
 
 
+def with_numbers(row, where):
+    """Adds the parsed values that the report needs. Their names start with an underscore, and they're never saved."""
+    try:
+        qty, regular, paid = (Decimal(row[c]) for c in ("quantity", "regular_price", "paid_amount"))
+        if not (0 < qty < MAX_VALUE and 0 <= regular < MAX_VALUE and 0 <= paid < MAX_VALUE):
+            raise ValueError
+        each = paid_each(paid, qty, regular)
+        return {**row, "_ident": row_ident(row), "_date": dt.date.fromisoformat(row["date"]), "_qty": qty,
+                "_regular": regular, "_size": stored_size(row["size"], row["unit"]), "_each": each,
+                "_room": Decimal(0) if each == regular else rounding_room(qty)}
+    except (ValueError, InvalidOperation):
+        raise Problem(f"{where} has a value the script can't read. Another app may have changed it, or a newer version "
+                      "of this skill wrote it.") from None
+
+
 def read_log(data):
-    rows = read_rows(data / "price-log.csv", LOG_COLS)
-    for n, row in enumerate(rows, 2):
-        try:
-            row["_date"] = dt.date.fromisoformat(row["date"])
-            row["_qty"] = Decimal(row["quantity"])
-            row["_regular"], row["_paid"] = Decimal(row["regular_price"]), Decimal(row["paid_amount"])
-            row["_size"] = stored_size(row["size"], row["unit"])
-            if not (0 < row["_qty"] < 1_000_000 and 0 <= row["_regular"] < 1_000_000 and 0 <= row["_paid"] < 1_000_000):
-                raise ValueError
-        except (ValueError, InvalidOperation):
-            raise Problem(f"Row {n} of price-log.csv has a value the script can't read.") from None
-    return rows
+    return [with_numbers(row, f"Row {n} of price-log.csv")
+            for n, row in enumerate(read_rows(data / "price-log.csv", LOG_COLS), 2)]
+
+
+def load_links(data):
+    links = read_rows(data / "item-links.csv", LINK_COLS)
+    if any(link["kind"] not in LINK_KINDS for link in links):
+        raise Problem("item-links.csv has a kind of link the script doesn't know. Another app may have changed it, "
+                      "or a newer version of this skill wrote it.")
+    return links
 
 
 # ---------- add ----------
@@ -559,6 +605,12 @@ def read_log(data):
 def paid_each(paid, quantity, regular):
     """Price paid for one unit. Uses the shelf price when nothing came off, so rounding never looks like a change."""
     return regular if abs(paid - money(quantity * regular)) <= slack(quantity) else paid / quantity
+
+
+def rounding_room(quantity):
+    """How far cent rounding can move the price paid for one unit on sale. By weight, the receipt rounds the price
+    before the sale and the sale itself, so that's up to one cent on the line. Otherwise it's up to half a cent."""
+    return (HALF_CENT if quantity == quantity.to_integral_value() else CENT) / quantity
 
 
 def receipt_rows(receipt, source):
@@ -572,7 +624,8 @@ def receipt_rows(receipt, source):
             "quantity": plain(item["quantity"]), "source": source, "flags": ";".join(flags),
             "regular_price": f"{item['regular_price']:.2f}", "paid_amount": f"{item['paid']:.2f}",
             "regular_unit_price": f"{item['regular_price'] / size:.4f}" if size else "",
-            "paid_unit_price": f"{paid_each(item['paid'], item['quantity'], item['regular_price']) / size:.4f}" if size else "",
+            "paid_unit_price": (f"{paid_each(item['paid'], item['quantity'], item['regular_price']) / size:.4f}"
+                                if size else ""),
         })
     return rows
 
@@ -593,13 +646,13 @@ def show_size(row):
     return f"sold by the {row['unit']}" if by_weight(row) else f"{row['size']} {row['unit']}"
 
 
-def show_rows(rows, everything=False):
-    limit = len(rows) if everything else SHOW_ROWS
-    for row in rows[:limit]:
+def show_rows(rows, first=1, more="use --from {}"):
+    last = first + SHOW_ROWS - 1
+    for row in rows[first - 1:last]:
         print(f"  - {shorten(row['item'])} | {show_size(row)} | quantity {row['quantity']} | "
               f"regular ${row['regular_price']} | paid ${row['paid_amount']}")
-    if len(rows) > limit:
-        print(f"  - and {len(rows) - limit} more. Use --all to see every item.")
+    if len(rows) > last:
+        print(f"  - and {len(rows) - last} more. To see them, {more.format(last + 1)}.")
 
 
 def cmd_add(args, data):
@@ -610,14 +663,13 @@ def cmd_add(args, data):
         print("Nothing saved. The numbers don't match the receipt:")
         show_capped(totals + bad, "-")
         return PROBLEM
-    with locked(data):
+    with locked(data, create=True):
         return save_receipt(args, data, receipt, source, path)
 
 
 def save_receipt(args, data, receipt, source, path):
     # Read every file first. Nothing that can fail runs after the save.
-    log, names = read_log(data), load_names(data)
-    links = read_rows(data / "item-links.csv", LINK_COLS)
+    log, names, links = read_log(data), load_names(data), load_links(data)
     rows = receipt_rows(receipt, source)
     same_day = [r for r in log if key(r["store"]) == key(receipt["store"]) and r["_date"] == receipt["date"]]
     if same_day and not args.separate and not args.replace:
@@ -640,8 +692,10 @@ def save_receipt(args, data, receipt, source, path):
         for row in rows:
             row["store"] = known[key(receipt["store"])]
     elif receipt["store"] != WFM and not args.new_store:
-        listed = ", ".join(sorted(known.values())) or "none yet"
-        asks.append(f"{receipt['store']} is a new store. Stores in the log: {listed}. "
+        listed = ", ".join(map(shorten, sorted(known.values())[:SHOW_CHANGES])) or "none yet"
+        if len(known) > SHOW_CHANGES:
+            listed += f", and {len(known) - SHOW_CHANGES} more"
+        asks.append(f"{shorten(receipt['store'])} is a new store. Stores in the log: {listed}. "
                     "If it's really new, use --new-store.")
     if same_day and not (args.replace or args.separate):
         asks.append(f"The log already has {len(same_day)} items from this store on this date. Same trip? "
@@ -650,27 +704,28 @@ def save_receipt(args, data, receipt, source, path):
         print("Nothing saved yet. Questions for the person:")
         print("\n".join(f"  ? {a}" for a in asks))
         print("On this receipt:")
-        show_rows(rows, args.all)
+        show_rows(rows, args.first)
         if same_day:
             print("Already in the log:")
-            show_rows(same_day, args.all)
+            show_rows(same_day, args.first)
         return ASK
 
     kept = log
     if args.replace:
         dropped = {id(r) for r in same_day}
         kept = [r for r in log if id(r) not in dropped]
+    questions = size_questions(rows, kept, links, names)
     write_rows(data / "price-log.csv", LOG_COLS, kept + rows)
     args.saved = True
     remove_pending(path, data)
-    print(f"Saved {len(rows)} items from {rows[0]['store']} on {receipt['date']}.")
+    print(f"Saved {len(rows)} items from {shorten(rows[0]['store'])} on {receipt['date']}.")
     print(f"Log folder: {data}")
     if args.replace:
         print(f"Replaced {len(same_day)} older rows.")
     if receipt["complete"]:
         print(f"Totals match: ${receipt['total']:.2f} paid.")
-    show_rows(rows, args.all)
-    show_capped(size_questions(rows, kept + rows, links, names))
+    show_rows(rows, more="use items")
+    show_capped(questions)
     show_capped(lost_answers(log, kept + rows, links, names))
     return OK
 
@@ -683,20 +738,13 @@ def show_capped(lines, bullet="?"):
 
 
 def size_questions(rows, log, links, names):
-    """Asks about each new item with no size, unless a saved name or a "same" link already gives it one."""
-    member = cluster({row_ident(r) for r in log}, [link_ends(link) for link in links if link["kind"] == "same"])
-    sizes = {}
-    for ident_, group in member.items():
-        _, item, size, unit = ident_
-        if not size:
-            known = names.get(ident_[:2], {})
-            size, unit = known.get("size"), known.get("unit")
-        if size and not by_weight({"item": item, "size": size, "unit": unit}):
-            sizes.setdefault(group, set()).add((UNITS[unit][0], Decimal(size) * UNITS[unit][1]))
+    """Asks about each new item that would have no size in the report."""
+    new = [with_numbers(row, f"Item {n}") for n, row in enumerate(rows, 1)]
+    # fill_sizes changes the rows, so it gets copies of the old ones.
+    fill_sizes([dict(row) for row in log] + new, names, same_pairs(links))
     out = []
-    for row in rows:
-        named = names.get(item_key(row), {}).get("size")
-        if not row["size"] and not named and len(sizes.get(member[row_ident(row)], ())) != 1:
+    for row in new:
+        if not row["_size"]:
             why = "has more than one size" if "size_unclear" in row["flags"] else "has no size"
             out.append(f"{shorten(row['item'])} {why}. Ask the person for the total size, then use the name command.")
     return out
@@ -714,16 +762,20 @@ def lost_answers(before, after, links, names):
 
 def cmd_parse(args, data):
     receipt = check_receipt(parse_wfm_text(pdf_to_text(input_path(args.pdf, (".pdf",)))))
-    print(f"{receipt['store']}, {receipt['branch'] or 'branch unknown'}, {receipt['date']}, "
+    print(f"{receipt['store']}, {shorten(receipt['branch']) or 'branch unknown'}, {receipt['date']}, "
           f"{'complete' if receipt['complete'] else 'incomplete'}")
-    show_rows(receipt_rows(receipt, "wfm-pdf"), args.all)
+    show_rows(receipt_rows(receipt, "wfm-pdf"), args.first)
     for name in ("subtotal", "item_savings", "fees", "total"):
         print(f"{name}: {'missing' if receipt[name] is None else format(receipt[name], '.2f')}")
     bad = (total_problems(receipt) if receipt["complete"] else []) + line_problems(receipt)
     if bad:
         show_capped(bad, "-")
+    elif receipt["complete"]:
+        print("The numbers match.")
+    elif receipt["subtotal"] is None or receipt["total"] is None:
+        print("Some totals are missing.")
     else:
-        print("The numbers match." if receipt["complete"] else "Some totals are missing.")
+        print("The item list is cut short. In the order, select View all items, then make the PDF again.")
     print("Nothing saved. This only shows the PDF.")
     return PROBLEM if bad else OK
 
@@ -740,6 +792,10 @@ def row_ident(row):
 
 def link_ends(link):
     return tuple(ident(*(link[f"{c}_{side}"] for c in ITEM_COLS)) for side in "ab")
+
+
+def same_pairs(links):
+    return [link_ends(link) for link in links if link["kind"] == "same"]
 
 
 def item_key(row):
@@ -769,7 +825,7 @@ def cmd_items(args, data):
     last = min(args.first + SHOW_ITEMS - 1, len(items))
     for n in range(args.first, last + 1):
         row = items[n - 1]
-        print(f"{n}. {label(row, names)} | {show_size(row)} | {row['store']}")
+        print(f"{n}. {label(row, names)} | {show_size(row)} | {shorten(row['store'])}")
     if last < len(items):
         print(f"Showing {args.first} to {last} of {len(items)}. For more, use items --from {last + 1}.")
     return OK
@@ -783,13 +839,14 @@ def cmd_link(args, data):
             raise Problem("Pick two different items.")
         path = data / "item-links.csv"
         pair = {row_ident(a), row_ident(b)}
-        links = [link for link in read_rows(path, LINK_COLS) if set(link_ends(link)) != pair]
+        links = [link for link in load_links(data) if set(link_ends(link)) != pair]
         new = {"kind": args.kind}
         for side, row in (("a", a), ("b", b)):
             new.update({f"{c}_{side}": row[c] for c in ITEM_COLS})
         write_rows(path, LINK_COLS, links + [new])
         args.saved = True
-    print(f"Linked as {args.kind}: {shorten(a['item'])} ({a['store']}) and {shorten(b['item'])} ({b['store']}).")
+    print(f"Linked as {args.kind}: {shorten(a['item'])} ({shorten(a['store'])}) and "
+          f"{shorten(b['item'])} ({shorten(b['store'])}).")
     return OK
 
 
@@ -808,7 +865,7 @@ def cmd_name(args, data):
         write_rows(data / "item-names.csv", NAME_COLS, names.values())
         args.saved = True
     remove_pending(path, data)
-    print(f"Saved the name for {shorten(row['item'])} at {row['store']}: {shorten(name)}.")
+    print(f"Saved the name for {shorten(row['item'])} at {shorten(row['store'])}: {shorten(name)}.")
     if size and not takes_answer(row) and (plain(size), unit) != (row["size"], row["unit"]):
         print(f"The size stays {show_size(row)}, because the receipt printed it. If that's wrong, fix the receipt "
               "and add it again with --replace.")
@@ -844,20 +901,19 @@ def label(row, names):
 
 # ---------- report ----------
 
-def row_paid(row):
-    return paid_each(row["_paid"], row["_qty"], row["_regular"])
-
-
 def unit_price(row, paid=False):
     """Price in the base unit (oz, fl oz, or ct), or None when there's no size."""
     if not row["_size"]:
         return None
-    price = row_paid(row) if paid else row["_regular"]
-    return price / (row["_size"] * UNITS[row["unit"]][1])
+    return row["_each" if paid else "_regular"] / base_size(row)[1]
 
 
 def dimension(row):
     return UNITS[row["unit"]][0] if row["_size"] else None
+
+
+def base_size(row):
+    return dimension(row), row["_size"] * UNITS[row["unit"]][1]
 
 
 def show_unit(row, paid=False):
@@ -869,6 +925,8 @@ def show_unit(row, paid=False):
 
 def percent(value):
     value = abs(value) * 100
+    if value < Decimal("0.05"):
+        return "less than 0.1%"
     return f"{value:.0f}%" if value >= 10 or value == value.to_integral_value() else f"{value:.1f}%"
 
 
@@ -885,7 +943,7 @@ def mark(*rows):
 
 
 def where(row):
-    return f"{row['store']}, {row['branch']}" if row["branch"] else row["store"]
+    return ", ".join(shorten(row[c]) for c in ("store", "branch") if row[c])
 
 
 def cluster(nodes, pairs):
@@ -911,10 +969,6 @@ def gather(rows, group_of):
     return out
 
 
-def base_size(row):
-    return dimension(row), row["_size"] * UNITS[row["unit"]][1]
-
-
 def fill_sizes(log, names, same):
     """Uses the person's sizes, then shares a size across "same" links, because those items are the same size."""
     for row in log:
@@ -930,34 +984,59 @@ def fill_sizes(log, names, same):
                     row["_size"], row["unit"] = sized[0]["_size"], sized[0]["unit"]
 
 
-def cent_rounding(row):
-    """How far rounding can move the price paid for one unit of an item on sale by weight. The receipt rounds two
-    amounts to whole cents, the price before the sale and the sale itself. That makes up to one cent in all."""
-    whole = row["_qty"] == row["_qty"].to_integral_value()
-    return Decimal(0) if whole or row_paid(row) == row["_regular"] else CENT / row["_qty"]
+def one_per_day(rows):
+    """Turns an item's lines into one row for each date, so two lines on one receipt never look like a price change.
+    Lines at one regular price join, and the price paid is their average. If the regular prices differ, the cheapest
+    one stands for that day. The rows must be in date order."""
+    out = []
+    for lines in gather(rows, lambda r: r["_date"]).values():
+        joined = []
+        for alike in gather(lines, lambda r: (r["_ident"], r["_regular"])).values():
+            qty = sum(r["_qty"] for r in alike)
+            joined.append({
+                **alike[-1], "_each": sum(r["_each"] * r["_qty"] for r in alike) / qty,
+                "_room": sum(r["_room"] * r["_qty"] for r in alike) / qty, "flags": ";".join(r["flags"] for r in alike),
+                "branch": alike[-1]["branch"] if len({key(r["branch"]) for r in alike}) == 1 else ""})
+        best = min(joined, key=lambda r: (not r["_size"], unit_price(r) or r["_regular"], r["item"]))
+        out.append({**best, "_bought": sum(r["_qty"] for r in lines)})
+    return out
+
+
+def settle(old, new):
+    return old if abs(new - old) <= old * NOISE else new
 
 
 def compare_prices(first, last):
     """Returns (old, new, old paid, new paid) on a fair basis, or None. The rows are the same item."""
-    old_paid, new_paid = row_paid(first), row_paid(last)
     if dimension(first) and dimension(first) == dimension(last):
-        a, b = (r["_size"] * UNITS[r["unit"]][1] for r in (first, last))
+        a, b = base_size(first)[1], base_size(last)[1]
     elif not first["_size"] and not last["_size"]:
         a = b = Decimal(1)
     else:
         return None
-    if abs(new_paid - old_paid) <= cent_rounding(first) + cent_rounding(last):
+    old_paid, new_paid = first["_each"], last["_each"]
+    # Just under the full room, so a change from $3.00 to $3.01 for one unit still counts.
+    if abs(new_paid - old_paid) < (first["_room"] + last["_room"]) * Decimal("0.9999"):
         new_paid = old_paid
-    return first["_regular"] / a, last["_regular"] / b, old_paid / a, new_paid / b
+    old, old_paid = first["_regular"] / a, old_paid / a
+    return old, settle(old, last["_regular"] / b), old_paid, settle(old_paid, new_paid / b)
 
 
 def move(old, new):
     return abs(new - old) / old if old else Decimal(new != old)
 
 
-def show_more(total, limit, everything):
-    if total > limit and not everything:
-        print(f"- and {total - limit} more. Use report --all to see them.")
+def page(things, first):
+    """The part of a list that one report shows."""
+    return things[first - 1:first - 1 + SHOW_CHANGES]
+
+
+def show_more(total, first):
+    last = first + SHOW_CHANGES - 1
+    if total > last:
+        print(f"- and {total - last} more. To see them, use report --from {last + 1}.")
+    elif first > 1 and total < first:
+        print("- No more to show.")
 
 
 def cmd_report(args, data):
@@ -965,80 +1044,101 @@ def cmd_report(args, data):
     if not log:
         print(f"The log is empty. Add a receipt first. Log folder: {data}")
         return OK
-    names = load_names(data)
-    links = [(*link_ends(link), link["kind"]) for link in read_rows(data / "item-links.csv", LINK_COLS)]
+    names, links = load_names(data), load_links(data)
+    chosen = pick(list_items(log), args.item)["_ident"] if args.item else None
     # Rows are grouped by their printed values. Sizes the person gave change only the math.
-    for row in log:
-        row["_ident"] = row_ident(row)
-    same = [(a, b) for a, b, kind in links if kind == "same"]
-    member = cluster({r["_ident"] for r in log}, [(a, b) for a, b in same if a[0] == b[0]])
+    # A group is one product at one store. Two names there can be joined through a link to another store.
+    joined = cluster({r["_ident"] for r in log}, same_pairs(links))
+    member = {node: (root, node[0]) for node, root in joined.items()}
+    only = member[chosen] if chosen else None
+    fill_sizes(log, names, same_pairs(links))
     groups = gather(sorted(log, key=lambda r: r["_date"]), lambda r: member[r["_ident"]])
-    fill_sizes(log, names, same)
+    groups = {group: one_per_day(rows) for group, rows in groups.items()}
+    latest = {group: rows[-1] for group, rows in groups.items()}
 
-    trips = {(key(r["store"]), r["_date"]) for r in log}
-    print(f"GROCERY PRICE REPORT: {len(groups)} items, {len(trips)} shopping days, "
-          f"{min(r['_date'] for r in log)} to {max(r['_date'] for r in log)}")
+    if only:
+        print(f"REPORT ON ONE ITEM: {label(latest[only], names)}")
+    else:
+        trips = {(key(r["store"]), r["_date"]) for r in log}
+        print(f"GROCERY PRICE REPORT: {len(groups)} items, {len(trips)} shopping days, "
+              f"{min(r['_date'] for r in log)} to {max(r['_date'] for r in log)}")
     print("Prices come from past receipts, not today's shelf.")
     unverified = [r for r in log if "unverified" in r["flags"]]
-    if unverified:
-        days = sorted({(r["_date"], r["store"]) for r in unverified}, reverse=True)
+    if unverified and not only:
+        days = sorted({(r["_date"], shorten(r["store"])) for r in unverified}, reverse=True)
         listed = ", ".join(f"{store} on {date}" for date, store in days[:5]) + (" and others" if len(days) > 5 else "")
         print(f"Unverified: {len(unverified)} prices come from incomplete receipts ({listed}).")
 
-    basket = show_changes(groups, names, args.all)
-    print(f"\nBASKET (repeat items at least {MIN_BASKET_DAYS} days apart, regular prices)")
-    if basket:
-        before, after = sum(b[0] for b in basket), sum(b[1] for b in basket)
-        change = change_text(before, after)
-        print(f"- {change[:1].upper() + change[1:]}: "
-              f"${before:.2f} then, ${after:.2f} now{mark(*(r for b in basket for r in b[2:]))}")
-        print(f"- Covers {len(basket)} of {len(groups)} items.")
+    if only:
+        show_changes({only: groups[only]}, names, 1, only)
     else:
-        print("- Not enough history yet.")
-
-    latest = {k: rows[-1] for k, rows in groups.items()}
-    show_stores(latest, member, same, names, args.all)
-    show_swaps(latest, member, links, names, args.all)
+        show_changes(groups, names, args.first)
+        show_basket(groups)
+    show_stores(latest, member, links, names, args.first, only)
+    show_swaps(latest, member, links, names, args.first, only)
     return OK
 
 
-def show_changes(groups, names, everything):
-    """Prints the price changes, biggest first. Returns the rows for the basket."""
+def show_changes(groups, names, first_shown, only=None):
+    """Prints the price changes, biggest first. For one item, it prints the prices even when nothing changed."""
     print("\nPRICE CHANGES (same item, same store chain)")
-    basket, changed, steady, unclear = [], [], [], []
+    changed, steady, unclear = [], [], []
     for rows in groups.values():
-        first, last = rows[0], rows[-1]
-        if first["_date"] == last["_date"]:
+        if len(rows) < 2:
             continue
-        prices = compare_prices(first, last)
+        prices = compare_prices(rows[0], rows[-1])
         if not prices:
-            unclear.append(last)
-            continue
-        old, new, old_paid, new_paid = prices
-        (steady if old == new and old_paid == new_paid else changed).append((first, last, prices))
-        if (last["_date"] - first["_date"]).days >= MIN_BASKET_DAYS and old > 0:
-            cost = first["_qty"] * first["_regular"]
-            basket.append((cost, cost * new / old, first, last))
-    changed.sort(key=lambda c: (move(*c[2][:2]), move(*c[2][2:])), reverse=True)
-    shown = changed + steady if everything else changed[:SHOW_CHANGES]
-    for first, last, (old, new, old_paid, new_paid) in shown:
-        print(f"- {label(last, names)}: regular price {change_text(old, new)}, "
-              f"price paid {change_text(old_paid, new_paid)}{mark(first, last)}")
-        for row in (first, last):
-            unit = f", {show_unit(row)}" if row["_size"] else ", size missing"
-            print(f"    {row['_date']} at {where(row)}: ${row['_regular']:.2f} regular{unit}, "
-                  f"${row_paid(row):.2f} paid")
-    show_more(len(changed), SHOW_CHANGES, everything)
-    if steady and not everything:
-        print(f"- Items with no price change: {len(steady)}. Use report --all to see them.")
+            unclear.append(rows)
+        elif prices[0] == prices[1] and prices[2] == prices[3]:
+            steady.append((rows, prices))
+        else:
+            changed.append((rows, prices))
+    changed.sort(key=lambda c: (move(*c[1][:2]), move(*c[1][2:])), reverse=True)
+    for rows, (old, new, old_paid, new_paid) in changed + steady if only else page(changed, first_shown):
+        print(f"- {label(rows[-1], names)}: regular price {change_text(old, new)}, "
+              f"price paid {change_text(old_paid, new_paid)}{mark(rows[0], rows[-1])}")
+        show_days(rows[0], rows[-1])
+    if not only:
+        show_more(len(changed), first_shown)
+        if steady:
+            print(f"- Items with no price change: {len(steady)}. To see one, use report --item.")
     if unclear:
-        print(f"- Items that can't be compared, because the sizes don't match or one is missing: {len(unclear)}."
-              + ("" if everything else " Use report --all to see them."))
-        for row in unclear if everything else []:
-            print(f"    {label(row, names)}")
+        print(f"- Items that can't be compared, because the sizes don't match or one is missing: {len(unclear)}.")
+        for rows in page(unclear, first_shown):
+            print(f"    {label(rows[-1], names)}")
+        show_more(len(unclear), first_shown)
+    if only and not (changed or steady):
+        show_days(*groups[only][-2:])
     if not (changed or steady or unclear):
-        print("- No item has been bought on two different days yet.")
-    return basket
+        print("- This item has been bought on one day only." if only
+              else "- No item has been bought on two different days yet.")
+
+
+def show_days(*rows):
+    for row in rows:
+        unit = f", {show_unit(row)}" if row["_size"] else ", size missing"
+        print(f"    {row['_date']} at {where(row)}: ${row['_regular']:.2f} regular{unit}, ${row['_each']:.2f} paid")
+
+
+def show_basket(groups):
+    """Prices the first trip's amounts at both dates. Uses regular prices, so a sale never moves the basket."""
+    before = after = Decimal(0)
+    used = []
+    for rows in groups.values():
+        prices = compare_prices(rows[0], rows[-1])
+        if prices and prices[0] > 0 and (rows[-1]["_date"] - rows[0]["_date"]).days >= MIN_BASKET_DAYS:
+            cost = rows[0]["_bought"] * rows[0]["_regular"]
+            before += cost
+            after += cost * prices[1] / prices[0]
+            used.append((rows[0], rows[-1]))
+    print(f"\nBASKET (repeat items at least {MIN_BASKET_DAYS} days apart, regular prices)")
+    if not used:
+        print("- Not enough history yet.")
+        return
+    change = change_text(money(before), money(after))
+    print(f"- {change[:1].upper() + change[1:]}: "
+          f"${before:.2f} then, ${after:.2f} now{mark(*(r for pair in used for r in pair))}")
+    print(f"- Covers {len(used)} of {len(groups)} items.")
 
 
 def matching_names(latest, member, names):
@@ -1060,34 +1160,38 @@ def matching_names(latest, member, names):
             yield from zip(found, found[1:])
 
 
-def show_stores(latest, member, same, names, everything):
+def show_stores(latest, member, links, names, first_shown, only=None):
     print("\nCHEAPER STORES (same item, different chains)")
-    pairs = [(member[a], member[b]) for a, b in same if a in member and b in member and a[0] != b[0]]
+    pairs = [(member[a], member[b]) for a, b in same_pairs(links) if a in member and b in member and a[0] != b[0]]
     pairs += matching_names(latest, member, names)
     joined = cluster(latest, pairs)
     results = []
-    for rows in gather(latest.items(), lambda pair: joined[pair[0]]).values():
-        rows = [row for _, row in rows]
+    for groups in gather(latest, joined.get).values():
+        rows = [latest[group] for group in groups]
         by_store = {key(r["store"]): r for r in rows}
-        if len(by_store) < 2:
+        if len(by_store) < 2 or (only and only not in groups):
             continue
         sized = [r for r in rows if r["_size"]]
         kinds = Counter(map(dimension, sized))
         usable = [r for r in sized if dimension(r) == kinds.most_common(1)[0][0]]
-        best = {}
-        for row in sorted(usable, key=price_order):
-            best.setdefault(key(row["store"]), row)
-        results.append(list(best.values()) if len(best) > 1 else list(by_store.values())[:2])
-    show_results([("", rows) for rows in results], names, everything, stores=True)
+        # Each store's newest price counts. The cheapest wins only when two are from the same day.
+        newest = {}
+        for row in sorted(sorted(usable, key=price_order), key=lambda r: r["_date"], reverse=True):
+            newest.setdefault(key(row["store"]), row)
+        results.append(list(newest.values()) if len(newest) > 1 else list(by_store.values())[:2])
+    show_results([("", rows) for rows in results], names, first_shown, only, stores=True)
 
 
-def show_swaps(latest, member, links, names, everything):
+def show_swaps(latest, member, links, names, first_shown, only=None):
     print("\nSWAPS (links you confirmed)")
-    swaps = {frozenset((member[a], member[b])): kind for a, b, kind in links
-             if kind != "same" and a in member and b in member and member[a] != member[b]}
+    swaps = {}
+    for link in links:
+        a, b = link_ends(link)
+        if link["kind"] != "same" and a in member and b in member and member[a] != member[b]:
+            if not only or only in (member[a], member[b]):
+                swaps[frozenset((member[a], member[b]))] = link["kind"]
     prefix = {"size": "size swap: ", "similar": "similar item: "}
-    show_results([(prefix.get(kind, ""), [latest[p] for p in pair]) for pair, kind in swaps.items()],
-                 names, everything)
+    show_results([(prefix[kind], [latest[p] for p in pair]) for pair, kind in swaps.items()], names, first_shown, only)
 
 
 def price_order(row):
@@ -1102,13 +1206,15 @@ def saving(rows):
     return (high - low) / high if high else Decimal(0)
 
 
-def show_results(results, names, everything, stores=False):
-    """Prints the cheapest and the dearest of each set, biggest saving first."""
+def show_results(results, names, first_shown, only=None, stores=False):
+    """Prints the cheapest and the dearest of each set, biggest saving first. For one item, it prints up to 25
+    stores."""
     if not results:
         print("- None yet.")
+        return
     results = [(prefix, sorted(rows, key=price_order)) for prefix, rows in results]
     results.sort(key=lambda r: -1 if saving(r[1]) is None else saving(r[1]), reverse=True)
-    for prefix, rows in results if everything else results[:SHOW_CHANGES]:
+    for prefix, rows in page(results, first_shown):
         low, high, gap = rows[0], rows[-1], saving(rows)
         if gap is None:
             why = ("a size is missing" if None in (dimension(low), dimension(high))
@@ -1117,15 +1223,16 @@ def show_results(results, names, everything, stores=False):
             continue
         text = f"{percent(gap)} cheaper per unit" if gap else "same unit price"
         if stores and gap:
-            text = f"{low['store']} is {text}" + (f" than {high['store']}" if len(rows) > 2 else "")
+            text = f"{shorten(low['store'])} is {text}" + (f" than {shorten(high['store'])}" if len(rows) > 2 else "")
         print(f"- {prefix}{label(low, names)}: {text}{mark(low, high)}")
-        for row in rows if everything else (low, high):
+        shown = [*rows[:-1][:SHOW_CHANGES - 1], high] if only else [low, high]
+        for row in shown:
             paid = f", {show_unit(row, True)} paid" if unit_price(row, True) != unit_price(row) else ""
             print(f"    {label(row, names)}: {show_unit(row)} regular{paid}, "
                   f"{row['_date']} at {where(row)}")
-        if len(rows) > 2 and not everything:
-            print(f"    Stores in between: {len(rows) - 2}.")
-    show_more(len(results), SHOW_CHANGES, everything)
+        if len(rows) > len(shown):
+            print(f"    Stores in between: {len(rows) - len(shown)}.")
+    show_more(len(results), first_shown)
 
 
 # ---------- command line ----------
@@ -1142,37 +1249,49 @@ def folder(text):
     return Path(os.path.abspath(os.path.expanduser(text)))
 
 
+def position(text):
+    if not text.isdecimal() or int(text) < 1:
+        raise argparse.ArgumentTypeError("not a number from the list")
+    return int(text)
+
+
+def add_from(parser, text):
+    parser.add_argument("--from", dest="first", type=position, default=1, help=text)
+
+
 def build_parser():
     parser = Parser(description="Grocery receipt price log")
     parser.add_argument("--data-dir", type=folder, required=True, help="the folder that holds the price log")
     sub = parser.add_subparsers(dest="command", required=True, parser_class=Parser)
     p = sub.add_parser("parse-wfm", help="show what a Whole Foods PDF says, save nothing")
     p.add_argument("pdf")
-    p.add_argument("--all", action="store_true", help="show every item")
+    add_from(p, "the item number to start the list at")
     p.set_defaults(run=cmd_parse)
     p = sub.add_parser("add", help="check a receipt and save it")
     p.add_argument("receipt")
     p.add_argument("--confirmed", action="store_true")
     p.add_argument("--new-store", action="store_true")
-    p.add_argument("--all", action="store_true", help="show every item")
+    add_from(p, "the item number to start the list at")
     either = p.add_mutually_exclusive_group()
     either.add_argument("--replace", action="store_true")
     either.add_argument("--separate", action="store_true")
     p.set_defaults(run=cmd_add)
     p = sub.add_parser("items", help="list logged items with numbers")
-    p.add_argument("--from", dest="first", type=int, default=1, help="the item number to start at")
+    add_from(p, "the item number to start at")
     p.set_defaults(run=cmd_items)
     p = sub.add_parser("link", help="save a confirmed match")
     p.add_argument("a", type=int)
     p.add_argument("b", type=int)
-    p.add_argument("--as", dest="kind", required=True, choices=["same", "size", "similar"])
+    p.add_argument("--as", dest="kind", required=True, choices=LINK_KINDS)
     p.set_defaults(run=cmd_link)
     p = sub.add_parser("name", help="save what a short name means")
     p.add_argument("number", type=int)
     p.add_argument("answer")
     p.set_defaults(run=cmd_name)
     p = sub.add_parser("report", help="show price changes, cheaper stores, and swaps")
-    p.add_argument("--all", action="store_true", help="show every change, store, and swap")
+    part = p.add_mutually_exclusive_group()
+    part.add_argument("--item", type=position, help="show one item, by its number in the items list")
+    add_from(part, "the entry to start each list at")
     p.set_defaults(run=cmd_report)
     return parser
 
@@ -1184,10 +1303,16 @@ def main(argv=None):
     args = build_parser().parse_args(argv)
     args.saved = False
     try:
-        return args.run(args, args.data_dir)
+        code = args.run(args, args.data_dir)
+        sys.stdout.flush()
+        return code
     except Problem as problem:
         print(f"Nothing saved. {problem}")
         return PROBLEM
+    except BrokenPipeError:
+        # Whoever read the output stopped early. Send the rest nowhere, or Python exits with a code of its own.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return OK if args.saved else PROBLEM
     except OSError as error:
         if args.saved:  # The files are written. Only the message after the save failed.
             return OK

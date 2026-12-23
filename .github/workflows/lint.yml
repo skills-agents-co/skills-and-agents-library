@@ -150,17 +150,6 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
           python evals/grocery-price-tracker/test_receipt_prices.py
 
-      # The skill promises Python 3.9 or later. update-environment keeps 3.12
-      # as the default for every other step.
-      - uses: actions/setup-python@v5
-        id: python39
-        with:
-          python-version: '3.9'
-          update-environment: false
-
-      - name: Run grocery-price-tracker tests on Python 3.9
-        run: '"${{ steps.python39.outputs.python-path }}" evals/grocery-price-tracker/test_receipt_prices.py'
-
       - name: Test the shared index-ref library
         run: node scripts/test-index-ref.mjs
 
@@ -199,3 +188,19 @@ jobs:
 
       - name: Run the README's documented install command as written
         run: bash scripts/test-readme-install.sh
+
+  # The skill promises Python 3.9 or later. ubuntu-latest no longer has a 3.9
+  # build, so this job pins the last image that does.
+  grocery-price-tracker-python39:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.9'
+
+      - name: Run grocery-price-tracker tests on Python 3.9
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
+          python evals/grocery-price-tracker/test_receipt_prices.py

@@ -83,9 +83,9 @@ FRACTIONS = "\u00bc-\u00be\u2150-\u215e"
 # These patterns are a backstop. They can't spot a person's name, so SKILL.md tells Claude to leave names out.
 EMAIL_RE = re.compile(r"\S+@\S+\.\S+")
 CARD_RE = re.compile(
-    r"(?:[*\u2022]+\s?|#{2,}\s?|\.{2,}\s?|\bx{2,}[\s-]?|\bending\W+(?:in\W+)?"
-    r"|\b(?:visa|mastercard|master\s?card|amex|american\s+express|discover|debit|credit|card)\b"
-    r"(?:\W+(?:card|debit|credit|no|number|ending|in))*\W*)\d{4}\b", re.I)
+    r"(?:[*\u2022]+\s?|#{2,}\s?|\.{2,}\s?|\bx{2,}[\s-]?|\bending\W+(?:(?:in|with)\W+)?x?"
+    r"|\b(?:visa|master\s?card|amex|american\s+express)\b(?:\W+[a-z]+){0,3}\W*x?"
+    r"|\b(?:discover|debit|credit|card)\b(?:\W+(?:card|debit|credit|no|number|ending|in|with))*\W*x?)\d{4}\b", re.I)
 LONG_NUMBER_RE = re.compile(
     r"\d(?:[\s().-]*\d){8,}|\b\d{3}-\d{4}\b"
     r"|\b(?:order|member|membership|loyalty|rewards?|transaction|account|acct)\b\W*(?:(?:no|number|id)\b\W*)?\d{5,}",
@@ -99,7 +99,14 @@ STREET_RE = re.compile(
     rf"|{STREET_START}{{0,3}}broadway\b", re.I)
 PLACE_STREET_RE = re.compile(rf"{STREET_START}{{1,4}}(?:{STREET_CLEAR}|{STREET_SHORT})\b", re.I)
 BRANCH_STREET_RE = re.compile(r"^\s*\d{1,5}\s+[A-Za-z]")
-FOOD_STREET_RE = re.compile(r"\b(?:rocky\s+road|milky\s+way|sesame\s+street|street\s+(?:corn|tacos?|food))\b", re.I)
+FOOD_STREET_RE = re.compile(
+    r"\b(?:rocky\s+road|road\s+salt|milky\s+way|sesame\s+street|street\s+(?:corn|tacos?|food)|krispies?\s+squares?)\b", re.I)
+# Sizes that can't be the start of an address. "99 L Street" and "Apt 4G" can be part of one, so L and G aren't here.
+PLAIN_SIZE_RE = re.compile(r"(?<![\d./])\d+(?:\.\d+)?\s*(?:fl\.?\s*oz|fz|oz|ounces?|lbs?|ml|kg|pk)\b", re.I)
+# "Store 1042 Union Square" is a store number and a neighborhood. "Store 99 Fixture Ave" still counts as an address.
+STORE_PLACE_RE = re.compile(
+    r"(?:\b(?:store|shop|location|branch)\W*(?:(?:no|number)\b\W*)?|#\s*)\d{1,5}\s+"
+    r"(?=(?:[a-z][\w.']*\s+){1,3}(?:square|sq|plaza|place)\b\.?\s*(?:$|,))", re.I)
 
 
 class Problem(Exception):
@@ -139,8 +146,8 @@ def check_text(value, where, kind="place", required=True):
 def has_street(value, kind):
     """kind is item, place, or branch. Item names get more room, because food names use street words too."""
     if kind == "item":
-        value = FOOD_STREET_RE.sub(" ", value)
-        return not SIZE_RE.search(value) and bool(STREET_RE.search(value))
+        return bool(STREET_RE.search(PLAIN_SIZE_RE.sub(" ; ", FOOD_STREET_RE.sub(" ; ", value))))
+    value = STORE_PLACE_RE.sub("", value)
     if STREET_RE.search(value) or PLACE_STREET_RE.search(value):
         return True
     return kind == "branch" and bool(BRANCH_STREET_RE.search(value))
@@ -301,15 +308,15 @@ def total_problems(receipt):
     promotions = sum((i["promotion"] for i in items), Decimal(0))
     paid = sum((i["paid"] for i in items), Decimal(0))
     subtotal = paid if receipt["subtotal_basis"] == "after_promotions" else sum(map(line_total, items), Decimal(0))
-    # Some stores count a bottle deposit or bag fee in the subtotal, so both sums are right.
+    # A store can count all, some, or none of the fees in the subtotal. The total still has to match exactly.
     checks = [
-        ("Subtotal", (subtotal, subtotal + receipt["fees"]), receipt["subtotal"]),
-        ("Item savings", (promotions,), receipt["item_savings"]),
-        ("Total", (paid - receipt["order_discount"] + receipt["tax"] + receipt["fees"],), receipt["total"]),
+        ("Subtotal", subtotal, receipt["fees"], receipt["subtotal"]),
+        ("Item savings", promotions, 0, receipt["item_savings"]),
+        ("Total", paid - receipt["order_discount"] + receipt["tax"] + receipt["fees"], 0, receipt["total"]),
     ]
-    return [f"{label}: the items add up to ${mine[0]:.2f}, but the receipt says ${printed:.2f} "
-            f"(off by ${abs(mine[0] - printed):.2f})."
-            for label, mine, printed in checks if printed is not None and printed not in mine]
+    return [f"{label}: the items add up to ${mine:.2f}, but the receipt says ${printed:.2f} "
+            f"(off by ${abs(mine - printed):.2f})."
+            for label, mine, room, printed in checks if printed is not None and not mine <= printed <= mine + room]
 
 
 # ---------- Whole Foods PDFs ----------
@@ -601,7 +608,7 @@ def cmd_add(args, data):
     totals = total_problems(receipt)
     if bad or (totals and receipt["complete"]):
         print("Nothing saved. The numbers don't match the receipt:")
-        print("\n".join(f"  - {p}" for p in (bad + totals)[:SHOW_ASKS]))
+        show_capped(totals + bad, "-")
         return PROBLEM
     with locked(data):
         return save_receipt(args, data, receipt, source, path)
@@ -663,22 +670,33 @@ def save_receipt(args, data, receipt, source, path):
     if receipt["complete"]:
         print(f"Totals match: ${receipt['total']:.2f} paid.")
     show_rows(rows, args.all)
-    show_capped(size_questions(rows, names))
+    show_capped(size_questions(rows, kept + rows, links, names))
     show_capped(lost_answers(log, kept + rows, links, names))
     return OK
 
 
-def show_capped(questions):
-    for question in questions[:SHOW_ASKS]:
-        print(f"  ? {question}")
-    if len(questions) > SHOW_ASKS:
-        print(f"  ? and {len(questions) - SHOW_ASKS} more like these.")
+def show_capped(lines, bullet="?"):
+    for line in lines[:SHOW_ASKS]:
+        print(f"  {bullet} {line}")
+    if len(lines) > SHOW_ASKS:
+        print(f"  {bullet} and {len(lines) - SHOW_ASKS} more like these.")
 
 
-def size_questions(rows, names):
+def size_questions(rows, log, links, names):
+    """Asks about each new item with no size, unless a saved name or a "same" link already gives it one."""
+    member = cluster({row_ident(r) for r in log}, [link_ends(link) for link in links if link["kind"] == "same"])
+    sizes = {}
+    for ident_, group in member.items():
+        _, item, size, unit = ident_
+        if not size:
+            known = names.get(ident_[:2], {})
+            size, unit = known.get("size"), known.get("unit")
+        if size and not by_weight({"item": item, "size": size, "unit": unit}):
+            sizes.setdefault(group, set()).add((UNITS[unit][0], Decimal(size) * UNITS[unit][1]))
     out = []
     for row in rows:
-        if not row["size"] and not names.get(item_key(row), {}).get("size"):
+        named = names.get(item_key(row), {}).get("size")
+        if not row["size"] and not named and len(sizes.get(member[row_ident(row)], ())) != 1:
             why = "has more than one size" if "size_unclear" in row["flags"] else "has no size"
             out.append(f"{shorten(row['item'])} {why}. Ask the person for the total size, then use the name command.")
     return out
@@ -701,8 +719,11 @@ def cmd_parse(args, data):
     show_rows(receipt_rows(receipt, "wfm-pdf"), args.all)
     for name in ("subtotal", "item_savings", "fees", "total"):
         print(f"{name}: {'missing' if receipt[name] is None else format(receipt[name], '.2f')}")
-    bad = line_problems(receipt) + (total_problems(receipt) if receipt["complete"] else [])
-    print("\n".join(bad[:SHOW_ASKS]) if bad else "The numbers match." if receipt["complete"] else "Some totals are missing.")
+    bad = (total_problems(receipt) if receipt["complete"] else []) + line_problems(receipt)
+    if bad:
+        show_capped(bad, "-")
+    else:
+        print("The numbers match." if receipt["complete"] else "Some totals are missing.")
     print("Nothing saved. This only shows the PDF.")
     return PROBLEM if bad else OK
 
@@ -910,9 +931,10 @@ def fill_sizes(log, names, same):
 
 
 def cent_rounding(row):
-    """How much rounding to whole cents can move the price paid for one unit of an item sold by weight."""
+    """How far rounding can move the price paid for one unit of an item on sale by weight. The receipt rounds two
+    amounts to whole cents, the price before the sale and the sale itself. That makes up to one cent in all."""
     whole = row["_qty"] == row["_qty"].to_integral_value()
-    return Decimal(0) if whole else HALF_CENT / row["_qty"]
+    return Decimal(0) if whole or row_paid(row) == row["_regular"] else CENT / row["_qty"]
 
 
 def compare_prices(first, last):
@@ -924,7 +946,7 @@ def compare_prices(first, last):
         a = b = Decimal(1)
     else:
         return None
-    if a == b and abs(new_paid - old_paid) <= cent_rounding(first) + cent_rounding(last):
+    if abs(new_paid - old_paid) <= cent_rounding(first) + cent_rounding(last):
         new_paid = old_paid
     return first["_regular"] / a, last["_regular"] / b, old_paid / a, new_paid / b
 
@@ -983,14 +1005,14 @@ def cmd_report(args, data):
 def show_changes(groups, names, everything):
     """Prints the price changes, biggest first. Returns the rows for the basket."""
     print("\nPRICE CHANGES (same item, same store chain)")
-    basket, changed, steady, unclear = [], [], [], 0
+    basket, changed, steady, unclear = [], [], [], []
     for rows in groups.values():
         first, last = rows[0], rows[-1]
         if first["_date"] == last["_date"]:
             continue
         prices = compare_prices(first, last)
         if not prices:
-            unclear += 1
+            unclear.append(last)
             continue
         old, new, old_paid, new_paid = prices
         (steady if old == new and old_paid == new_paid else changed).append((first, last, prices))
@@ -1010,7 +1032,10 @@ def show_changes(groups, names, everything):
     if steady and not everything:
         print(f"- Items with no price change: {len(steady)}. Use report --all to see them.")
     if unclear:
-        print(f"- Items that can't be compared, because the sizes don't match or one is missing: {unclear}.")
+        print(f"- Items that can't be compared, because the sizes don't match or one is missing: {len(unclear)}."
+              + ("" if everything else " Use report --all to see them."))
+        for row in unclear if everything else []:
+            print(f"    {label(row, names)}")
     if not (changed or steady or unclear):
         print("- No item has been bought on two different days yet.")
     return basket
@@ -1021,9 +1046,11 @@ def matching_names(latest, member, names):
     because two stores can print one short name for different products."""
     alike = {}
     for node, group in member.items():
-        # A short name with no printed size isn't enough to match two stores.
-        if node[2] and latest[group]["_size"]:
-            alike.setdefault((node[1:], base_size(latest[group])), []).append(group)
+        # A short name with no printed size matches only when the person gave it the same full name at both stores.
+        known = names.get(node[:2])
+        if latest[group]["_size"] and (node[2] or known):
+            name = node[1:] if node[2] else (node[1], key(known["plain_name"]))
+            alike.setdefault((name, base_size(latest[group])), []).append(group)
     for found in alike.values():
         known = {g: key(names[item_key(latest[g])]["plain_name"]) for g in found if item_key(latest[g]) in names}
         if len(set(known.values())) > 1:

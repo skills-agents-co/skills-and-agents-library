@@ -4,6 +4,7 @@ import copy
 import io
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -92,7 +93,11 @@ class Base(unittest.TestCase):
         return path
 
     def add(self, raw, *flags):
-        return self.run_cmd("add", *flags, "--", self.write(raw))
+        """With a yes flag, this asks first and then sends the code, as a chat does."""
+        path = self.write(raw)
+        code, out = self.run_cmd("add", "--", path)
+        found = re.search(r"--code (\d+)", out)
+        return self.run_cmd("add", *flags, "--code", found[1], "--", path) if flags and found else (code, out)
 
     def add_ok(self, raw, *flags):
         code, out = self.add(raw, *flags)
@@ -413,6 +418,12 @@ class JsonDoor(Base):
                        "99 Fixture Dr Testville NY", "99 Fixture St (rear)", "99 PK AVE", "MOON TEA 8 OZ 99 ML KING BLVD",
                        "99 Pk Ave Moon Tea", "99 FIXTURE ROAD SALT LAKE CITY", "99A Fixture Ave", "123456 Fixture Rd",
                        "99 \u00c9clair Ave", "99 Fixture-Moon Ave", "99 Highway 9", "99 Avenue B", "99 Route 9", "99 St Louis Ave", "99 Dr Pepper Way",
+                       "99 PACK CREEK RD", "99 Pack River Ave", "99 Pack House Rd", "MOON TEA 8 OZ 99 Pack Fixture Road",
+                       "99 Pack Creek Rd Testville NY", "99 Pack Creek Road, Testville", "99 Pack Creek Road Apt 4",
+                       "99 Pack Creek Road Testville 10001", "99 Pack 42nd St", "99 CT King Rd", "99 Gal Moon St",
+                       "99 Quart Hill Rd", "99 Pint St", "99 Qt Moon Ave.", "99 St Louis Park Rd", "99 St Pierre Ave Testville",
+                       "99 PK PL NEW YORK", "99 CT ST", "99 PACK PLACE TESTVILLE",
+                       "99 PK ST TESTVILLE", "99 St Louis Park Rd Testville",
                        "PO Box 99", "P.O. Box 99",
                        "Location: 99 Fixture Plaza", "Store 99 Fixture Place", "Store 1042 Union Square",
                        *(f"{word} 9876" for word in ("Mastercard", "Amex", "American Express", "Discover", "credit", "MC",
@@ -438,6 +449,11 @@ class JsonDoor(Base):
         for fee in ("Bottle Deposit", "CRV", "deposit"):
             self.assertIn("is a fee", self.add(receipt("2026-01-01", item(fee, 0.05)))[1])
 
+    def test_names_that_could_be_an_address_are_refused(self):
+        """Known false alarms. The person picks another name, and the log never holds an address."""
+        for name in ("1 pound Moon Avenue Coffee", "1 pt Moon Lane Cream", "6 ct Moon Lane", "3 Cheese Square Ravioli"):
+            self.refused(receipt("2026-01-01", item(name, 4)), "street address")
+
     def test_names_with_numbers_are_allowed(self):
         names = ["365 by Test Mart, Organic Comet Mix, 32 Ounce", "365 Organic St Moonbeam Ribs",
                  "Moon Ground 80/20", "2% Milk 64 fl oz", "7 Up 12 ct", "Dr Pepper 20 fl oz",
@@ -447,7 +463,10 @@ class JsonDoor(Base):
                  "6 ct Moon Avenue Bagels", "12 ct Country Lane Eggs", "1 gallon Moon Lane Milk", "1 gal Moon Lane Milk",
                  "12 pack Moon Lane Rolls", "6 pk Moon Lane Ale", "24 ct Moon Broadway Buns", "1 qt Moon Lane Cream",
                  "750 ml Moon Lane Water", "365 Organic St Louis Ribs", "7 Up 12 ct Dr Pepper 6 ct", "2 Moon Dr Pepper", "2 Bros Pike Place Coffee",
-                 "100 Calorie Moon Trail Mix", "Napkins 2 x 1000 ct"]
+                 "100 Calorie Moon Trail Mix", "Napkins 2 x 1000 ct",
+                 "6 CT ST PIERRE BRIOCHE BUNS", "12 PACK DR. BROWN'S CREAM SODA", "12 PK DR BROWNS CREAM SODA",
+                 "2021 Moon St Emilion Wine", "2 ct St Agur Cheese", "2 Moon St Agur Cheese", "6 PK ST PIERRE BUNS", "6 ct St Moonbeam Rolls", "6 pack Way Better Chips",
+                 "6 pack Moon Road Ale", "1 pack Moon Buns 12 ct", "3 CT MOON RD PEPPERS"]
         self.add_ok(receipt("2026-01-01", *(item(n, 4) for n in names), branch="42nd Street"))
         self.assertEqual(len(self.log()), len(names))
         for n, branch in enumerate(("Store #1042", "Union Square", "Store No. 1042", "Town Plaza"), 2):
@@ -561,7 +580,7 @@ class SameDay(Base):
         self.assertEqual(len(self.log()), 2)
         self.add_ok(raw, "--replace")
         self.assertEqual(len(self.log()), 1)
-        self.assertEqual(self.add(raw, "--replace", "--separate")[0], rp.PROBLEM)
+        self.assertEqual(self.run_cmd("add", "--replace", "--separate", "--", self.write(raw))[0], rp.PROBLEM)
 
     def test_repeated_lines_count(self):
         self.add_ok(receipt("2026-01-01", self.tea))
@@ -606,6 +625,44 @@ class SameDay(Base):
         out = self.add_ok(receipt("2026-03-02", item("MN TEA 8 oz", 5)), "--replace")
         self.assertIn("The saved link between Moon Tea 8 oz and MN TAE 8 oz no longer matches", out)
         self.assertIn("The saved name for MN TAE 8 oz no longer matches", out)
+
+    def test_replace_keeps_the_other_branches(self):
+        heights = receipt("2026-01-01", self.tea, branch="Test Heights")
+        self.add_ok(heights)
+        self.add_ok(receipt("2026-01-01", self.jam, branch="Mill Pond"), "--separate")
+        fixed = receipt("2026-01-01", item("Rice 2 lb", 4), branch="mill pond")
+        code, out = self.add(fixed)
+        self.assertEqual(code, rp.ASK)
+        self.assertIn("deletes 1 older rows from Mill Pond, and 1 of them aren't on this receipt", out)
+        self.assertIn(f"--replace would delete them:\n  - {self.jam['name']}\n", out)
+        self.assertIn("paid $4.00 | Test Heights", out)
+        self.assertIn("Replaced 1 older rows", self.add_ok(fixed, "--replace"))
+        self.assertEqual({(r["branch"], r["item"]) for r in self.log()},
+                         {("Test Heights", self.tea["name"]), ("mill pond", "Rice 2 lb")})
+
+    def test_replace_never_picks_between_branches(self):
+        for branch in ("Test Heights", "Mill Pond"):
+            self.add_ok(receipt("2026-01-01", self.tea, branch=branch), "--separate")
+        before = self.log_text()
+        other = receipt("2026-01-01", self.jam, branch="Town Plaza")
+        for raw in (other, {**other, "branch": None}):
+            code, out = self.add(raw, "--replace")
+            self.assertEqual((code, self.log_text()), (rp.ASK, before))
+            self.assertIn("several branches", out)
+        self.add_ok(other, "--separate")
+        self.assertEqual(len(self.log()), 3)
+
+    def test_replace_finds_the_trip_with_no_branch(self):
+        self.add_ok(receipt("2026-01-01", self.tea))
+        self.add_ok(receipt("2026-01-01", self.tea, branch="Test Heights"), "--separate")
+        self.add_ok(receipt("2026-01-01", self.jam, branch="Mill Pond"), "--replace")
+        self.assertEqual({r["branch"] for r in self.log()}, {"Test Heights", "Mill Pond"})
+
+    def test_a_replace_that_loses_nothing_says_so_by_leaving_it_out(self):
+        self.add_ok(receipt("2026-01-01", self.tea))
+        out = self.add(receipt("2026-01-01", self.tea, self.jam))[1]
+        self.assertIn("deletes 1 older rows from a trip with no branch.", out)
+        self.assertNotIn("aren't on this receipt", out)
 
     def test_replace_leaves_other_days_and_stores(self):
         self.add_ok(receipt("2026-01-01", self.tea))
@@ -791,9 +848,55 @@ class Files(Base):
         self.assertEqual(self.run_cmd("add", inside)[0], rp.ASK)
         self.assertTrue(inside.exists())
 
+    def test_a_yes_counts_only_for_the_receipt_it_was_about(self):
+        path = self.data / "pending/receipt.json"
+        path.write_text(json.dumps(receipt("2026-01-01", item("Tea 8 oz", 4), store="A Mart")))
+        out = self.run_cmd("add", "--", path)[1]
+        code = re.search(r"--code (\d+)", out)[1]
+        mine = path.read_text()
+        path.write_text(json.dumps(receipt("2026-01-01", item("Jam 8 oz", 4), store="B Mart")))
+        for flags in (("--code", code), ()):
+            got, out = self.run_cmd("add", "--new-store", *flags, "--", path)
+            self.assertEqual((got, self.log_text()), (rp.ASK, ""))
+            self.assertIn("B Mart is a new store", out)
+            self.assertEqual("The code doesn't match" in out, bool(flags))
+        self.assertTrue(path.exists())
+        path.write_text(mine)
+        self.assertEqual(self.run_cmd("add", "--new-store", "--code", code, "--", path)[0], rp.OK)
+        self.assertFalse(path.exists())
+
+    def test_a_yes_to_replace_counts_only_for_the_rows_it_was_about(self):
+        self.add_ok(receipt("2026-01-01", item("Tea 8 oz", 4)))
+        path = self.write(receipt("2026-01-01", item("Tea 8 oz", 5)))
+        code = re.search(r"--code (\d+)", self.run_cmd("add", "--", path)[1])[1]
+        self.add_ok(receipt("2026-01-01", item("Jam 8 oz", 4)), "--separate")
+        before = self.log_text()
+        got, out = self.run_cmd("add", "--replace", "--code", code, "--", path)
+        self.assertEqual((got, self.log_text()), (rp.ASK, before))
+        self.assertIn("The code doesn't match", out)
+
+    def test_a_receipt_that_arrives_during_the_save_stays(self):
+        path = self.data / "pending/receipt.json"
+        path.write_text(json.dumps(receipt("2026-01-01", item("Tea 8 oz", 4))))
+        real = rp.write_rows
+
+        def save(*args):
+            real(*args)
+            path.write_text("new")
+        with mock.patch.object(rp, "write_rows", save):
+            code, out = self.run_cmd("add", "--", path)
+        self.assertEqual(code, rp.OK)
+        self.assertEqual(path.read_text(), "new")
+        self.assertIn("changed after the script read it", out)
+
     def test_wrong_file_type_or_missing(self):
         text = self.root / "a.txt"
         text.write_text("x")
+        good = self.root / "good.txt"
+        good.write_text(json.dumps(receipt("2026-01-01", item("Tea 8 oz", 4))))
+        code, out = self.run_cmd("add", "--", good)
+        self.assertEqual((code, self.log_text()), (rp.PROBLEM, ""))
+        self.assertIn("must end in .pdf or .json", out)
         for path in (text, self.root / "gone.pdf", self.root):
             self.assertEqual(self.run_cmd("add", "--", path)[0], rp.PROBLEM)
 
@@ -1466,6 +1569,18 @@ class Report(Base):
                     {"name": "Milk", "size": 1}, {"name": "99 FIXTURE AVE"}, []):
             self.assertEqual(self.run_cmd("name", 1, self.write(raw))[0], rp.PROBLEM)
         self.assertFalse((self.data / "item-names.csv").exists())
+
+    def test_one_item_marks_every_unverified_price(self):
+        self.add_ok(receipt("2026-01-01", item("Moon Tea 8 oz", 5), store="B Mart", complete=False),
+                    "--confirmed", "--new-store")
+        out = self.run_cmd("report", "--item", 1)[1]
+        self.assertIn("$5.00 paid [unverified]", out)
+        for store, price in (("A Mart", 4), ("C Mart", 6)):
+            self.add_ok(receipt("2026-01-01", item("Moon Tea 8 oz", price), store=store), "--new-store")
+        out = self.run_cmd("report", "--item", 1)[1].split("CHEAPER STORES")[1]
+        self.assertRegex(out, r"at B Mart \[unverified\]")
+        self.assertRegex(out, r"at A Mart\n")
+        self.assertRegex(out, r"at C Mart\n")
 
     def test_unverified_is_marked(self):
         self.add_ok(receipt("2026-01-01", item("Tea 8 oz", 4), complete=False), "--confirmed")

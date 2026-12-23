@@ -109,17 +109,27 @@ HOUSE_START = r"\b\d{1,6}[a-z]?\s+(?:(?:\d+(?:st|nd|rd|th)|[^\W\d_][\w.'\u2019-]
 STREET_RE = re.compile(
     rf"{HOUSE_START}{{1,4}}{STREET_WORD}|{HOUSE_START}{{0,3}}(?:broadway|highway|hwy|avenue|ave|route|rte)\b", re.I)
 BRANCH_STREET_RE = re.compile(r"^\s*\d{1,6}\s+[A-Za-z]")
+# The next words finish a street name: a street word, then the end of the text, a comma, an apartment, or a ZIP code.
+NAME_WORD = r"(?:\s+(?:\d+(?:st|nd|rd|th)\b|[^\W\d_][\w.'\u2019-]*))"
+STREET_ENDS = (rf"{NAME_WORD}{{0,3}}\s+{STREET_WORD}\.?\s*"
+               r"(?:$|[,;(#]|(?:apt|apartment|suite|ste|unit|floor)\b|[^,]*\b\d{5}\b)")
+# Short forms that are almost always a street, even with more words after them, as in "99 Pack Creek Rd Testville".
+STREET_SHORT = rf"{NAME_WORD}{{0,3}}\s+(?:ave|blvd|rd|ln|hwy|pkwy|tpke|expy)\b"
+# Right after a size, these start a brand more often than they end a street, as in "6 ct St Pierre Buns".
+STREET_NEXT = rf"\s+(?!(?:st|dr|way|square)\b){STREET_WORD}"
 # Food names that use a street word, and brand names that start with a number.
 FOOD_STREET_RE = re.compile(
     r"\b(?:rocky\s+road|pike\s+place|milky\s+way|sesame\s+street|street\s+(?:corn|tacos?|food)|krispies?\s+squares?"
     r"|trail\s+(?:mix|bars?)|365\s+(?:by\s+whole\s+foods|everyday\s+value|organic)"
-    rf"|(?:st\.?\s+(?:louis|dalfour)|dr\.?\s+(?:pepper|bronner|praeger))(?!\s+{STREET_WORD}))\b", re.I)
-# Sizes that come before a name, as in "16 oz Moon Lane Butter". Units that can start a street name stay out of this
-# list, as in "99 L Street", "99 Pt Pleasant Ave", and "99 Pound Ridge Rd". "99 Pk Ave" and "99 ML King Blvd" aren't
-# sizes.
+    r"|(?:st\.?\s+(?:louis|dalfour|pierre|agur|emilion)|dr\.?\s+(?:pepper|bronner|praeger|brown(?:['\u2019]?s)?))"
+    rf"(?!\s+{STREET_WORD}|{STREET_ENDS}|{STREET_SHORT}))\b", re.I)
+# Sizes that come before a name, as in "16 oz Moon Lane Butter". Units that often start a street name stay out of this
+# list, as in "99 L Street", "99 Pt Pleasant Ave", and "99 Pound Ridge Rd". The others stay in the text when the next
+# words look like the rest of a street name, as in "99 Pack Creek Rd". "99 Pk Ave" and "99 ML King Blvd" aren't sizes.
 PLAIN_SIZE_RE = re.compile(
-    r"(?<![\d./])\d+(?:\.\d+)?[\s-]*(?:(?:fl\.?\s*oz|fz|oz|ounces?|lbs?|kg|gal|gallons?|qt|quarts?|pint)\b"
-    rf"|(?:ct|pk|pack)\b(?!\W+{STREET_WORD})|ml\b(?!\W+king\b))", re.I)
+    r"(?<![\d./])\d+(?:\.\d+)?[\s-]*(?:(?:fl\.?\s*oz|fz|oz|ounces?|lbs?|kg)\b"
+    rf"|(?:(?:pack|gal|gallons?|quarts?|pint)\b(?!{STREET_SHORT})|(?:ct|qt)\b|pk\b(?!\s+{STREET_WORD}))"
+    rf"(?!{STREET_NEXT}|{STREET_ENDS})|ml\b(?!\W+king\b))", re.I)
 
 
 class Problem(Exception):
@@ -452,12 +462,14 @@ def input_path(text, suffixes):
 
 
 def load_json(path):
+    """Returns the value and the bytes it came from."""
     def reject(_):
         raise Problem("The file has a number that isn't a normal number.")
     if path.stat().st_size > MAX_BYTES:
         raise Problem("The JSON file is too big.")
     try:
-        return json.loads(path.read_text(encoding="utf-8-sig"), parse_float=Decimal, parse_constant=reject)
+        data = path.read_bytes()
+        return json.loads(data.decode("utf-8-sig"), parse_float=Decimal, parse_constant=reject), data
     except (ValueError, InvalidOperation, RecursionError):
         raise Problem("The file isn't valid JSON.") from None
 
@@ -465,8 +477,9 @@ def load_json(path):
 def load_receipt(text):
     path = input_path(text, (".pdf", ".json"))
     if path.suffix.lower() == ".pdf":
-        return check_receipt(parse_wfm_text(pdf_to_text(path))), "wfm-pdf", path
-    return check_receipt(load_json(path)), "read-by-claude", path
+        return check_receipt(parse_wfm_text(pdf_to_text(path))), "wfm-pdf", path, None
+    raw, data = load_json(path)
+    return check_receipt(raw), "read-by-claude", path, data
 
 
 def to_cell(value):
@@ -551,13 +564,17 @@ def write_rows(path, columns, rows):
         raise
 
 
-def remove_pending(path, data):
-    """Deletes a JSON file only when it's a regular file directly inside the log folder's pending/."""
+def remove_pending(path, data, seen):
+    """Deletes a JSON file only when it's a regular file directly inside the log folder's pending/, and only when it
+    still holds what the script read. Another chat may have written a new receipt under the same name."""
     if path.suffix.lower() != ".json" or path.is_symlink():
         return
     real = path.resolve()
     if real.is_file() and real.parent == (data / "pending").resolve():
         try:
+            if real.read_bytes() != seen:
+                print("The file in pending changed after the script read it, so it's still there.")
+                return
             real.unlink()
         except OSError:
             print("The script couldn't delete the file in pending. Delete it by hand.")
@@ -646,17 +663,18 @@ def show_size(row):
     return f"sold by the {row['unit']}" if by_weight(row) else f"{row['size']} {row['unit']}"
 
 
-def show_rows(rows, first=1, more="use --from {}"):
+def show_rows(rows, first=1, more="use --from {}", branch=False):
     last = first + SHOW_ROWS - 1
     for row in rows[first - 1:last]:
         print(f"  - {shorten(row['item'])} | {show_size(row)} | quantity {row['quantity']} | "
-              f"regular ${row['regular_price']} | paid ${row['paid_amount']}")
+              f"regular ${row['regular_price']} | paid ${row['paid_amount']}"
+              + (f" | {shorten(row['branch']) or 'no branch'}" if branch else ""))
     if len(rows) > last:
         print(f"  - and {len(rows) - last} more. To see them, {more.format(last + 1)}.")
 
 
 def cmd_add(args, data):
-    receipt, source, path = load_receipt(args.receipt)
+    receipt, source, path, seen = load_receipt(args.receipt)
     bad = line_problems(receipt)
     totals = total_problems(receipt)
     if bad or (totals and receipt["complete"]):
@@ -664,20 +682,54 @@ def cmd_add(args, data):
         show_capped(totals + bad, "-")
         return PROBLEM
     with locked(data, create=True):
-        return save_receipt(args, data, receipt, source, path)
+        return save_receipt(args, data, receipt, source, path, seen)
 
 
-def save_receipt(args, data, receipt, source, path):
+def yes_code(receipt, same_day):
+    """A number for this receipt and the rows it could replace. A yes counts only for what the person saw."""
+    seen = repr((sorted(receipt.items()), [[row[c] for c in LOG_COLS] for row in same_day]))
+    return int(hashlib.sha256(seen.encode()).hexdigest(), 16) % 900_000 + 100_000
+
+
+def older_trip(same_day, branch):
+    """The rows that --replace removes: the same branch, or the rows with no branch, or the only branch there is.
+    Returns None when the rows come from several branches and nothing says which one it is."""
+    trips = gather(same_day, lambda r: key(r["branch"]))
+    for name in (key(branch), ""):
+        if name in trips:
+            return trips[name]
+    return next(iter(trips.values())) if len(trips) == 1 else None
+
+
+def same_day_question(same_day, old, rows):
+    text = f"The log already has {len(same_day)} items from this store on this date."
+    if old is None:
+        return (f"{text} They come from several branches, and this receipt's branch isn't one of them. A different "
+                "trip? Use --separate. The same trip? Use the branch name from the log in the JSON file."), []
+    new = {row_ident(row) for row in rows}
+    gone = [shorten(row["item"]) for row in old if row_ident(row) not in new]
+    text += (f" A different trip, or another part of the same trip? Use --separate. The same items again? Use "
+             f"--replace. It deletes {len(old)} older rows from {shorten(old[0]['branch']) or 'a trip with no branch'}")
+    return text + (f", and {len(gone)} of them aren't on this receipt." if gone else "."), gone
+
+
+def save_receipt(args, data, receipt, source, path, seen):
     # Read every file first. Nothing that can fail runs after the save.
     log, names, links = read_log(data), load_names(data), load_links(data)
     rows = receipt_rows(receipt, source)
     same_day = [r for r in log if key(r["store"]) == key(receipt["store"]) and r["_date"] == receipt["date"]]
+    old, code = older_trip(same_day, receipt["branch"]), yes_code(receipt, same_day)
+    if args.code != code:
+        if args.code:
+            print("The code doesn't match. This receipt or the log changed after the question, so ask again.")
+        args.confirmed = args.new_store = args.replace = args.separate = False
     if same_day and not args.separate and not args.replace:
         upgrade = receipt["complete"] and any("unverified" in r["flags"] for r in same_day)
         branches = {key(r["branch"]) for r in same_day if r["branch"]}
         elsewhere = receipt["branch"] and branches and key(receipt["branch"]) not in branches
         if not upgrade and not elsewhere and not Counter(map(match_key, rows)) - Counter(map(match_key, same_day)):
-            print("Nothing saved. Every item on this receipt is already in the log.")
+            print("Nothing saved. Every item on this receipt is already in the log. If the person says it's a "
+                  f"different trip, use --separate --code {code}.")
             return OK
 
     asks = []
@@ -697,31 +749,36 @@ def save_receipt(args, data, receipt, source, path):
             listed += f", and {len(known) - SHOW_CHANGES} more"
         asks.append(f"{shorten(receipt['store'])} is a new store. Stores in the log: {listed}. "
                     "If it's really new, use --new-store.")
-    if same_day and not (args.replace or args.separate):
-        asks.append(f"The log already has {len(same_day)} items from this store on this date. Same trip? "
-                    "Use --replace. A different trip? Use --separate.")
+    gone = []
+    if same_day and not args.separate and (not args.replace or old is None):
+        question, gone = same_day_question(same_day, old, rows)
+        asks.append(question)
     if asks:
         print("Nothing saved yet. Questions for the person:")
         print("\n".join(f"  ? {a}" for a in asks))
+        print(f"After a yes, run the same command with the flags and --code {code}.")
+        if gone:
+            print("These older items aren't on this receipt, so --replace would delete them:")
+            show_capped(gone, "-")
         print("On this receipt:")
         show_rows(rows, args.first)
         if same_day:
             print("Already in the log:")
-            show_rows(same_day, args.first)
+            show_rows(same_day, args.first, branch=True)
         return ASK
 
     kept = log
     if args.replace:
-        dropped = {id(r) for r in same_day}
+        dropped = {id(r) for r in old or []}
         kept = [r for r in log if id(r) not in dropped]
     questions = size_questions(rows, kept, links, names)
     write_rows(data / "price-log.csv", LOG_COLS, kept + rows)
     args.saved = True
-    remove_pending(path, data)
+    remove_pending(path, data, seen)
     print(f"Saved {len(rows)} items from {shorten(rows[0]['store'])} on {receipt['date']}.")
     print(f"Log folder: {data}")
     if args.replace:
-        print(f"Replaced {len(same_day)} older rows.")
+        print(f"Replaced {len(old or [])} older rows.")
     if receipt["complete"]:
         print(f"Totals match: ${receipt['total']:.2f} paid.")
     show_rows(rows, more="use items")
@@ -852,7 +909,7 @@ def cmd_link(args, data):
 
 def cmd_name(args, data):
     path = input_path(args.answer, (".json",))
-    raw = load_json(path)
+    raw, seen = load_json(path)
     if not isinstance(raw, dict) or set(raw) - {"name", "size", "unit"}:
         raise Problem("The answer file may hold only name, size, and unit.")
     name = check_text(raw.get("name"), "The name", kind="item")
@@ -864,7 +921,7 @@ def cmd_name(args, data):
                                 "size": plain(size), "unit": unit}
         write_rows(data / "item-names.csv", NAME_COLS, names.values())
         args.saved = True
-    remove_pending(path, data)
+    remove_pending(path, data, seen)
     print(f"Saved the name for {shorten(row['item'])} at {shorten(row['store'])}: {shorten(name)}.")
     if size and not takes_answer(row) and (plain(size), unit) != (row["size"], row["unit"]):
         print(f"The size stays {show_size(row)}, because the receipt printed it. If that's wrong, fix the receipt "
@@ -1117,7 +1174,8 @@ def show_changes(groups, names, first_shown, only=None):
 def show_days(*rows):
     for row in rows:
         unit = f", {show_unit(row)}" if row["_size"] else ", size missing"
-        print(f"    {row['_date']} at {where(row)}: ${row['_regular']:.2f} regular{unit}, ${row['_each']:.2f} paid")
+        print(f"    {row['_date']} at {where(row)}: ${row['_regular']:.2f} regular{unit}, "
+              f"${row['_each']:.2f} paid{mark(row)}")
 
 
 def show_basket(groups):
@@ -1229,7 +1287,7 @@ def show_results(results, names, first_shown, only=None, stores=False):
         for row in shown:
             paid = f", {show_unit(row, True)} paid" if unit_price(row, True) != unit_price(row) else ""
             print(f"    {label(row, names)}: {show_unit(row)} regular{paid}, "
-                  f"{row['_date']} at {where(row)}")
+                  f"{row['_date']} at {where(row)}{mark(row)}")
         if len(rows) > len(shown):
             print(f"    Stores in between: {len(rows) - len(shown)}.")
     show_more(len(results), first_shown)
@@ -1271,6 +1329,7 @@ def build_parser():
     p.add_argument("receipt")
     p.add_argument("--confirmed", action="store_true")
     p.add_argument("--new-store", action="store_true")
+    p.add_argument("--code", type=position, help="the number that came with the question")
     add_from(p, "the item number to start the list at")
     either = p.add_mutually_exclusive_group()
     either.add_argument("--replace", action="store_true")

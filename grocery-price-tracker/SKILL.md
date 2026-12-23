@@ -106,7 +106,7 @@ Exit code 0 means done. Exit code 1 means a problem, and the script saved nothin
 1. If the person hasn't shared it yet, tell them that you see everything they share. Suggest that they remove names and card digits first.
 2. If it's a PDF from another store, ask for a screenshot or the text.
 3. Read one receipt at a time, and finish it before you start the next. If it has more than 300 items, stop. The skill can't save a receipt that long.
-4. Write a JSON file to the `pending` folder inside the log folder. Use a simple file name, such as `receipt-1.json`.
+4. Write a JSON file to the `pending` folder inside the log folder. Give each file a new name with a few random letters, such as `receipt-qzkt.json`. Another chat may use the same folder.
 5. Run `add` on that file. The script deletes it after a save.
 6. If the script doesn't save it and the person is done with it, delete that file.
 
@@ -137,11 +137,13 @@ The JSON format:
 
 ### When the script stops
 
+With each question, the script prints a code, such as `--code 123456`. After the yes, run the same command with the flags and that code. If the receipt or the log changed in the meantime, the script asks again. Then you need a new yes.
+
 - **The numbers don't match (exit 1).** Read the receipt again once. If you misread something, fix it and run `add` again. If the receipt really says that, tell the person which number is off and by how much. Don't save it.
 - **A field looks like a personal detail (exit 1).** Take the detail out of the JSON file right away, and run `add` again. If you can't, delete the file. If the field is only a product name, ask the person what to call it.
 - **The receipt is incomplete (exit 2).** Ask for the rest of the receipt first. If there isn't any, show the items and ask if they're right. If the script cut the list, use `--from` to see the rest first. After a yes, add `--confirmed`. Those rows stay marked "unverified".
 - **The store is new (exit 2).** Show the stores in the log. Ask if this is one of them or a new one. If it's one of them, use that name in the JSON. If it's new, add `--new-store`.
-- **The log already has this store and date (exit 2).** Show both lists and ask if it's the same trip. Use `--replace` for the same trip, which removes all the older rows from that store and date. Use `--separate` for a different trip.
+- **The log already has this store and date (exit 2).** Show both lists and ask if it's the same trip. Tell the person which older items `--replace` would delete. Use `--replace` only when this receipt has the whole trip. It deletes the older rows from one branch and keeps the others. Use `--separate` for a different trip, or for another part of the same trip.
 
 Ask all the open questions in one message.
 
@@ -151,7 +153,7 @@ Ask all the open questions in one message.
 - The script may say an item has no size, or more than one. Ask the person for the total size.
 - After `--replace`, the script may say that a saved link or name no longer matches. Tell the person, and ask before you save it again.
 - After the last receipt, run `items` once. For each short name, look for the same product in the list. Suggest a `same` link if there is one.
-- If there's no match, ask what the item is. Write the answer to the `pending` folder as `{"name": "Organic whole milk", "size": 64, "unit": "fl oz"}`. Then run `name`. Leave out `size` and `unit` if the person doesn't know. The person's size also corrects one that the script read from the name.
+- If there's no match, ask what the item is. Write the answer to a new file in the `pending` folder, as `{"name": "Organic whole milk", "size": 64, "unit": "fl oz"}`. Then run `name`. Leave out `size` and `unit` if the person doesn't know. The person's size also corrects one that the script read from the name.
 
 ## Suggest links
 

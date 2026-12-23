@@ -5,13 +5,14 @@ import io
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock as mock
 from decimal import Decimal
 from pathlib import Path
-from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 SCRIPT = HERE.parents[1] / "grocery-price-tracker/scripts/receipt_prices.py"
@@ -37,6 +38,28 @@ def receipt(date, *items, store="Whole Foods", **more):
     base["total"] = round(sum(i["paid"] for i in items), 2)
     base.update(more)
     return base
+
+
+def make_pdf(text):
+    """A small real PDF that holds the text in a fixed-width font."""
+    lines = [line.encode("ascii", "replace").decode().replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+             for line in text.splitlines()]
+    stream = "BT /F1 6 Tf 8 TL 20 780 Td\n" + "\n".join(f"({line}) Tj T*" for line in lines) + "\nET"
+    parts = ["<< /Type /Catalog /Pages 2 0 R >>", "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
+             "/Resources << /Font << /F1 5 0 R >> >> >>",
+             f"<< /Length {len(stream)} >>\nstream\n{stream}\nendstream",
+             "<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>"]
+    out, places = "%PDF-1.4\n", []
+    for n, part in enumerate(parts, 1):
+        places.append(len(out))
+        out += f"{n} 0 obj\n{part}\nendobj\n"
+    table = "".join(f"{place:010d} 00000 n \n" for place in places)
+    return (f"{out}xref\n0 6\n0000000000 65535 f \n{table}trailer\n<< /Size 6 /Root 1 0 R >>\n"
+            f"startxref\n{len(out)}\n%%EOF\n").encode("ascii")
+
+
+HAS_PDFTOTEXT = bool(shutil.which("pdftotext"))
 
 
 class Base(unittest.TestCase):
@@ -88,7 +111,7 @@ class Base(unittest.TestCase):
         for line in self.run_cmd("items")[1].splitlines():
             if text in line:
                 return line.split(".")[0]
-        self.fail(f"{text} not listed")
+        raise AssertionError(f"{text} not listed")
 
 
 class WholeFoodsPdf(Base):
@@ -108,16 +131,68 @@ class WholeFoodsPdf(Base):
         self.assertEqual(rows[0]["branch"], "Test Heights")
 
     def test_bag_fee_is_never_an_item(self):
-        self.add_pdf(FULL)
+        self.assertEqual(self.add_pdf(FULL)[0], rp.OK)
+        self.assertEqual(len(self.log()), 5)
         self.assertNotIn("bag fee", self.log_text().lower())
         self.assertEqual(self.add(receipt("2026-01-05", item("Bag Fee", 0.10)))[0], rp.PROBLEM)
 
-    def test_wrong_total_saves_nothing_and_says_by_how_much(self):
+    def test_wrong_subtotal_saves_nothing_and_says_by_how_much(self):
         code, out = self.add_pdf(FULL.replace("$29.80", "$30.80"))
         self.assertEqual(code, rp.PROBLEM)
         self.assertIn("Subtotal", out)
         self.assertIn("off by $1.00", out)
         self.assertEqual(self.log_text(), "")
+
+    def test_wrong_grand_total_saves_nothing(self):
+        for run in (lambda: self.add_pdf(FULL.replace("Grand Total                                                 $28.40",
+                                                      "Grand Total                                                 $29.40")),
+                    lambda: self.add(receipt("2026-01-01", item("Tea 8 oz", 4), total=5))):
+            code, out = run()
+            self.assertEqual(code, rp.PROBLEM)
+            self.assertIn("Total: the items add up to", out)
+            self.assertIn("off by $1.00", out)
+            self.assertNotIn("Subtotal", out)
+            self.assertEqual(self.log_text(), "")
+
+    def test_missing_grand_total_needs_a_yes(self):
+        code, out = self.add_pdf(FULL.replace("Grand Total", "Grand"))
+        self.assertEqual(code, rp.ASK)
+        self.assertIn("incomplete", out)
+        self.assertEqual(self.log_text(), "")
+
+    def test_two_promotions_add_up(self):
+        text = FULL.replace("$1.50 promotions applied", "$1.00 promotion applied\n$0.50 promotion applied")
+        self.assertEqual(self.add_pdf(text)[0], rp.OK)
+        self.assertEqual(self.log()[0]["paid_amount"], "6.75")
+
+    def test_page_header_inside_an_item_never_joins_its_name(self):
+        header = "Order Details   1/2/26\nDeliver to Testy\nGo New York 10001 All Hello, Testy McFixture Cart\nYour Account"
+        self.assertEqual(self.add_pdf(FULL.replace("Tomatoes from the Moon", f"Tomatoes from the Moon\n{header}"))[0], rp.OK)
+        self.assertTrue(self.log()[0]["item"].endswith("Tomatoes from the Moon"))
+
+    def test_parse_shows_the_order_and_saves_nothing(self):
+        pdf = self.root / "order.pdf"
+        pdf.write_bytes(b"x")
+        for text, code, said in ((FULL, rp.OK, "The numbers match."),
+                                 (FULL.replace("$29.80", "$30.80"), rp.PROBLEM, "off by $1.00")):
+            with mock.patch.object(rp, "pdf_to_text", return_value=text):
+                got, out = self.run_cmd("parse-wfm", "--", pdf)
+            self.assertEqual(got, code)
+            for part in (said, "Moonbeam Oat Crackers, 8 Ounce | 8 oz | quantity 2 | regular $4.00 | paid $8.00",
+                         "2026-01-01", "total: 28.40", "Nothing saved"):
+                self.assertIn(part, out)
+            for secret in SECRETS:
+                self.assertNotIn(secret, out)
+        self.assertEqual(self.log_text(), "")
+
+    @unittest.skipUnless(HAS_PDFTOTEXT, "needs pdftotext")
+    def test_real_pdf_through_real_pdftotext(self):
+        pdf = self.root / "order.pdf"
+        pdf.write_bytes(make_pdf(FULL))
+        code, out = self.run_cmd("add", "--", pdf)
+        self.assertEqual(code, rp.OK, out)
+        self.assertIn("Totals match: $28.40", out)
+        self.assertEqual(len(self.log()), 5)
 
     def test_wrong_savings_saves_nothing(self):
         code, out = self.add_pdf(FULL.replace("-$1.50", "-$1.40"))
@@ -138,11 +213,13 @@ class WholeFoodsPdf(Base):
         self.assertEqual(self.log_text(), "")
 
     def test_no_personal_details_on_success_or_failure(self):
-        for text in (FULL.replace("$29.80", "$30.80"), FULL):
-            out = self.add_pdf(text)[1]
+        for text, want in ((FULL.replace("$29.80", "$30.80"), rp.PROBLEM), (FULL, rp.OK)):
+            code, out = self.add_pdf(text)
+            self.assertEqual(code, want)
             for secret in SECRETS:
                 self.assertNotIn(secret, out)
                 self.assertNotIn(secret, self.log_text())
+        self.assertEqual(len(self.log()), 5)
 
     def test_not_a_whole_foods_page(self):
         self.assertEqual(self.add_pdf("hello")[0], rp.PROBLEM)
@@ -161,20 +238,31 @@ class Sizes(unittest.TestCase):
             self.assertEqual((rp.plain(size), unit, flag), (*want, ""), name)
 
     def test_missing_or_unclear(self):
-        for name in ("ORG WHL MLK", "Moon Ground 80/20", "Milk 1/2 gal"):
-            self.assertEqual(rp.read_size(name)[2], "size_missing", name)
-        for name in ("Soda 12 ct, 12 oz", "Soda 6 x 12 oz", "Bar 20g protein 2.1 oz"):
-            self.assertEqual(rp.read_size(name)[2], "size_unclear", name)
+        for name in ("ORG WHL MLK", "Moon Ground 80/20", "Milk 1/2 gal", "Milk \u00bd gal", "Cream \u00be qt",
+                     "Moon Beef 1\u00bd lb", "Water 1,500 ml"):
+            self.assertEqual(rp.read_size(rp.clean(name)), (None, "", "size_missing"), name)
+        for name in ("Soda 12 ct, 12 oz", "Soda 6 x 12 oz", "Bar 20g protein 2.1 oz", "Moon Yogurt 15g protein",
+                     "Soda 12 fl oz (Pack of 6)", "Soda, Pack of 6, 12 oz", "Soda 12 oz x 6", "Soda 12 oz 6 cans",
+                     "Soda 12 oz, case of 24"):
+            self.assertEqual(rp.read_size(rp.clean(name)), (None, "", "size_unclear"), name)
 
-    def test_conversion_stays_inside_weight_and_volume(self):
-        self.assertEqual(rp.UNITS["lb"], ("weight", Decimal(16)))
-        self.assertEqual(rp.UNITS["gal"], ("volume", Decimal(128)))
+    def test_stored_identity_stays_the_same(self):
+        # Saved links and names point at these values. A change here breaks them in people's logs.
+        for name, want in {
+            "Moon Tea,  8 OZ": ("wfm", "moon tea, 8 oz", "8", "oz"),
+            "Chai 32 FZ": ("wfm", "chai 32 fz", "32", "fl oz"),
+            "MILK \u00bd GAL": ("wfm", "milk 1/2 gal", "", ""),
+        }.items():
+            size, unit, _ = rp.read_size(rp.clean(name))
+            self.assertEqual(rp.ident("WFM", name, rp.plain(size), unit), want)
+        self.assertEqual(rp.store_name("WFM"), "Whole Foods Market")
 
 
 class JsonDoor(Base):
     def test_other_store_with_tax_and_discount(self):
         self.assertEqual(self.add(OTHER)[0], rp.ASK)
         out = self.add_ok(OTHER, "--new-store")
+        self.assertIn("Saved 3 items from Corner Test Mart", out)
         self.assertIn("Totals match: $11.00", out)
         self.assertEqual({r["store"] for r in self.log()}, {"Corner Test Mart"})
         self.assertIn("ORG WHL MLK has no size", out)
@@ -211,7 +299,12 @@ class JsonDoor(Base):
 
     def test_personal_details_in_allowed_fields(self):
         for secret in ("VISA *9876", "xxxx9876", "ending in 9876", "63011099999999994120520260",
-                       "me@example.com", "99 FIXTURE AVE", "111-2223334-5556667", "111 2223334 5556667"):
+                       "me@example.com", "99 FIXTURE AVE", "111-2223334-5556667", "111 2223334 5556667",
+                       "VISA 9876", "Card 9876", "VISA ...9876", "card ending: 9876", "Visa card ending in 9876",
+                       "####9876", "(212) 555-0123", "212.555.0123", "555-0123", "Order 12345678", "Member # 12345678",
+                       "99 Fixture Ave Apt 3", "99 Fixture Ave New York", "99 Fixture St Apt 4", "99 Fixture Ct",
+                       "99 Fixture Ln", "99 Fixture Way", "99 Fixture Place", "99 Fixture Court", "99 Fixture Dr",
+                       "99 W 42nd St", "99 Broadway"):
             for field in ("name", "branch", "store"):
                 raw = receipt("2026-01-01", item("Tea 8 oz", 4))
                 target = raw["items"][0] if field == "name" else raw
@@ -220,14 +313,31 @@ class JsonDoor(Base):
                     code, out = self.add(raw)
                     self.assertEqual(code, rp.PROBLEM)
                     self.assertNotIn(secret, out)
-        raw = receipt("2026-01-01", item("Tea 8 oz", 4), branch="10 TEST CIR")
-        self.assertEqual(self.add(raw)[0], rp.PROBLEM)
+        for branch in ("10 TEST CIR", "10 Testway", "Test Mart, 99 Fixture Dr New York"):
+            self.assertEqual(self.add(receipt("2026-01-01", item("Tea 8 oz", 4), branch=branch))[0], rp.PROBLEM)
 
     def test_names_with_numbers_are_allowed(self):
         names = ["365 by Test Mart, Organic Comet Mix, 32 Ounce", "365 Organic St Moonbeam Ribs",
-                 "Moon Ground 80/20", "2% Milk 64 fl oz", "7 Up 12 ct", "Dr Pepper 20 fl oz"]
+                 "Moon Ground 80/20", "2% Milk 64 fl oz", "7 Up 12 ct", "Dr Pepper 20 fl oz",
+                 "Ice Cream 48 oz Rocky Road", "2 ct Rocky Road", "10 Moon Rocky Road, 1 pt", "2 Milky Way",
+                 "BANANAS #4011", "OG 94011 BANANAS", "365 Mexican Style Street Corn", "365 Moon Eggs 12 Ct"]
         self.add_ok(receipt("2026-01-01", *(item(n, 4) for n in names), branch="42nd Street"))
         self.assertEqual(len(self.log()), len(names))
+        self.add_ok(receipt("2026-01-02", item("Tea 8 oz", 4), branch="Store #1042"))
+
+    def test_three_for_five_dollars(self):
+        limes = item("Moon Limes 1 ct", 1.67, quantity=3, paid=5.00)
+        self.add_ok(receipt("2026-01-01", limes, subtotal=5.00))
+        self.assertEqual(self.add(receipt("2026-01-02", {**limes, "paid": 4.98}, subtotal=4.98))[0], rp.PROBLEM)
+        for quantity in (1, 1.5):
+            off = item("Moon Limes 1 ct", 2.00, quantity=quantity, paid=2 * quantity - 0.01)
+            self.assertEqual(self.add(receipt("2026-01-03", off, subtotal=2 * quantity - 0.01))[0], rp.PROBLEM)
+
+    def test_subtotal_may_include_a_deposit(self):
+        cola = item("Moon Cola 12 fl oz", 2.00)
+        self.add_ok(receipt("2026-01-01", cola, subtotal=2.05, fees=0.05, total=2.05))
+        self.add_ok(receipt("2026-01-02", cola, subtotal=2.00, fees=0.05, total=2.05))
+        self.assertEqual(self.add(receipt("2026-01-03", cola, subtotal=2.10, fees=0.05, total=2.05))[0], rp.PROBLEM)
 
     def test_incomplete_always_needs_a_yes(self):
         tea = item("Tea 8 oz", 4)
@@ -237,6 +347,7 @@ class JsonDoor(Base):
             code, out = self.add(raw)
             self.assertEqual(code, rp.ASK)
             self.assertIn("Tea 8 oz", out)
+            self.assertEqual("Warning: Total" in out and "off by $5.00" in out, raw["total"] == 9)
             self.assertEqual(self.log_text(), "")
             self.add_ok(raw, "--confirmed")
             self.assertEqual(self.log()[0]["flags"], "unverified")
@@ -283,6 +394,22 @@ class SameDay(Base):
         self.add_ok(other, "--separate")
         self.assertEqual(len(self.log()), 2)
 
+    def test_a_changed_receipt_is_never_called_a_duplicate(self):
+        self.add_ok(receipt("2026-01-01", item("Tea 8 oz", 5), branch="Test Heights"))
+        sale = receipt("2026-01-01", item("Tea 8 oz", 6, promotion=1), branch="Test Heights")
+        self.assertEqual(self.add(sale)[0], rp.ASK)
+        self.assertEqual(self.add(receipt("2026-01-01", item("Tea 8 oz", 5), branch="Test Village"))[0], rp.ASK)
+        self.assertIn("already in the log", self.add_ok(receipt("2026-01-01", item("Tea 8 oz", 5))))
+
+    def test_replace_says_which_answers_are_lost(self):
+        self.add_ok(receipt("2026-01-01", item("Moon Tea 8 oz", 4)))
+        self.add_ok(receipt("2026-03-02", item("MN TAE 8 oz", 5)))
+        self.run_cmd("link", 1, 2, "--as", "same")
+        self.run_cmd("name", 2, self.write({"name": "Moon Tea"}))
+        out = self.add_ok(receipt("2026-03-02", item("MN TEA 8 oz", 5)), "--replace")
+        self.assertIn("The saved link between Moon Tea 8 oz and MN TAE 8 oz no longer matches", out)
+        self.assertIn("The saved name for MN TAE 8 oz no longer matches", out)
+
     def test_replace_leaves_other_days_and_stores(self):
         self.add_ok(receipt("2026-01-01", self.tea))
         self.add_ok(receipt("2026-01-02", self.tea))
@@ -298,7 +425,10 @@ class Files(Base):
         for start in ("=", "+", "-", "@", "\t=", "\uff1d"):
             with self.subTest(start):
                 name = f"{start}SUM(1) 8 oz"
-                self.add_ok(receipt("2026-01-01", item(name, 4), item("Tea 8 oz", 4)))
+                raw = receipt("2026-01-01", item(name, 4), item("Tea 8 oz", 4))
+                self.add_ok(raw)
+                self.assertEqual(self.log()[0]["item"], rp.clean(name))
+                self.assertIn("already in the log", self.add_ok(raw))
                 self.assertEqual(self.run_cmd("link", 1, 2, "--as", "similar")[0], rp.OK)
                 self.assertEqual(self.run_cmd("name", 1, self.write({"name": name}))[0], rp.OK)
                 for file in ("price-log.csv", "item-links.csv", "item-names.csv"):
@@ -316,10 +446,85 @@ class Files(Base):
         self.add_ok(receipt("2026-01-01", item("Tea 8 oz", 4)))
         before = self.log_text()
         for target in ("receipt_prices.os.replace", "receipt_prices.os.fsync"):
-            with mock.patch(target, side_effect=OSError("boom")), self.assertRaises(OSError):
-                self.add(receipt("2026-01-02", item("Jam 8 oz", 4)))
+            with mock.patch(target, side_effect=OSError(28, "disk full")):
+                code, out = self.add(receipt("2026-01-02", item("Jam 8 oz", 4)))
+            self.assertEqual(code, rp.PROBLEM)
+            self.assertIn("Nothing saved. The computer couldn't read or write a file: disk full.", out)
             self.assertEqual(self.log_text(), before)
             self.assertEqual(list(self.data.glob(".*.tmp")), [])
+
+    def test_damaged_files_stop_before_anything_is_saved(self):
+        self.add_ok(receipt("2026-01-01", item("Tea 8 oz", 4)))
+        log = self.data / "price-log.csv"
+        good = log.read_bytes()
+        names, links = self.data / "item-names.csv", self.data / "item-links.csv"
+        name_head = ",".join(rp.NAME_COLS).encode() + b"\n"
+        cases = [(names, b"store,item,extra\n", "item-names.csv"), (links, b"a,b\n", "item-links.csv"),
+                 (names, name_head + b"WFM,Tea,Tea,64oz,oz\n", "Row 2 of item-names.csv"),
+                 (names, name_head + b"WFM,Tea\n", "Row 2 of item-names.csv"),
+                 (log, good.replace(b"branch", b"place"), "price-log.csv"),
+                 (log, good.replace(b"Tea", b"T\xe9a"), "price-log.csv isn't a UTF-8")]
+        cases += [(log, good.replace(b",8,oz,1,", part), "Row 2 of price-log.csv")
+                  for part in (b",8,oz,NaN,", b",8,oz,0,", b",8,,1,", b",x,oz,1,")]
+        for path, body, said in cases:
+            with self.subTest(said=said, body=body[-40:]):
+                path.write_bytes(body)
+                pending = self.write(receipt("2026-01-02", item("Jam 8 oz", 4)), self.data / "pending")
+                code, out = self.run_cmd("add", pending)
+                self.assertEqual(code, rp.PROBLEM)
+                self.assertIn(said, out)
+                self.assertNotIn("Saved", out)
+                self.assertEqual(path.read_bytes(), body)
+                self.assertEqual(log.read_bytes(), body if path == log else good)
+                self.assertTrue(pending.exists())
+                self.assertEqual(self.run_cmd("report")[0], rp.PROBLEM)
+                path.unlink()
+                log.write_bytes(good)
+
+    def test_log_saved_by_a_spreadsheet_app_still_opens(self):
+        self.add_ok(receipt("2026-01-01", item("Tea 8 oz", 4)))
+        log = self.data / "price-log.csv"
+        log.write_bytes(b"\xef\xbb\xbf" + log.read_bytes())
+        self.assertEqual(len(self.log()), 1)
+
+    def test_log_folder_that_is_a_file(self):
+        self.data = self.root / "file"
+        self.data.write_text("x")
+        code, out = self.add(receipt("2026-01-01", item("Tea 8 oz", 4)))
+        self.assertEqual(code, rp.PROBLEM)
+        self.assertNotIn(str(self.root), out)
+
+    def shell(self, *argv, **env):
+        return subprocess.Popen([sys.executable, "-B", str(SCRIPT), "--data-dir", str(self.data), *map(str, argv)],
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env={**os.environ, **env})
+
+    def test_commands_at_the_same_moment_all_stick(self):
+        paths = [self.write(receipt(f"2026-01-{n:02}", item(f"Tea {n} oz", 4))) for n in range(1, 9)]
+        for run in [self.shell("add", "--", path) for path in paths]:
+            out = run.communicate()[0]
+            self.assertEqual(run.returncode, 0, out)
+        self.assertEqual(len(self.log()), 8)
+        answers = [self.write({"name": f"Moon Tea {n}"}) for n in range(1, 5)]
+        runs = [self.shell("link", 1, n, "--as", "size") for n in range(2, 6)]
+        for run in runs + [self.shell("name", n, path) for n, path in enumerate(answers, 1)]:
+            out = run.communicate()[0]
+            self.assertEqual(run.returncode, 0, out)
+        self.assertEqual(len(rp.read_rows(self.data / "item-links.csv", rp.LINK_COLS)), 4)
+        self.assertEqual(len(rp.load_names(self.data)), 4)
+        self.assertEqual({p.name for p in self.data.iterdir()},
+                         {"pending", "price-log.csv", "item-links.csv", "item-names.csv"})
+
+    def test_a_busy_log_says_so(self):
+        with rp.locked(self.data), mock.patch.object(rp, "LOCK_SECONDS", 0):
+            code, out = self.add(receipt("2026-01-01", item("Tea 8 oz", 4)))
+        self.assertEqual(code, rp.PROBLEM)
+        self.assertIn("Another command", out)
+
+    def test_names_the_screen_cannot_show_still_save(self):
+        run = self.shell("add", "--", self.write(receipt("2026-01-01", item("Tea \u2192 8 oz", 4))),
+                         PYTHONIOENCODING="cp1252")
+        self.assertIn("Tea \u2192 8 oz", run.communicate()[0].decode("utf-8"))
+        self.assertEqual(run.returncode, 0)
 
     def test_delete_rule(self):
         pending = self.data / "pending"
@@ -358,6 +563,27 @@ class Files(Base):
         self.assertIn("not a real PDF", out)
         self.assertEqual(self.log_text(), "")
 
+    @unittest.skipUnless(HAS_PDFTOTEXT, "needs pdftotext")
+    def test_real_pdftotext_refuses_a_text_file(self):
+        fake = self.root / "fake.pdf"
+        fake.write_text("hello")
+        code, out = self.run_cmd("add", "--", fake)
+        self.assertEqual(code, rp.PROBLEM)
+        self.assertIn("not a real PDF", out)
+
+    def test_pdftotext_trouble_is_a_plain_message(self):
+        pdf = self.root / "order.pdf"
+        pdf.write_bytes(b"x")
+        for trouble, said in ((PermissionError(13, "no"), "couldn't start pdftotext"),
+                              (subprocess.TimeoutExpired("x", 60), "took too long")):
+            with mock.patch("receipt_prices.subprocess.run", side_effect=trouble):
+                code, out = self.run_cmd("add", "--", pdf)
+            self.assertEqual(code, rp.PROBLEM)
+            self.assertIn(said, out)
+        huge = mock.Mock(returncode=0, stdout=b"x" * (rp.MAX_PDF_TEXT + 1))
+        with mock.patch("receipt_prices.subprocess.run", return_value=huge):
+            self.assertIn("too much text", self.run_cmd("add", "--", pdf)[1])
+
     def test_big_files_are_refused(self):
         for name, limit in (("big.pdf", rp.MAX_PDF_BYTES), ("big.json", rp.MAX_BYTES)):
             path = self.root / name
@@ -391,6 +617,11 @@ class Files(Base):
             self.assertEqual(rp.main(["--data-dir", "~/prices", "add", "--", str(path)]), rp.OK)
         self.assertTrue((self.root / "prices/price-log.csv").is_file())
 
+    def test_receipt_path_expands_home(self):
+        path = self.write(receipt("2026-01-01", item("Tea 8 oz", 4)))
+        with mock.patch.dict(os.environ, {"HOME": str(self.root)}):
+            self.assertEqual(self.run_cmd("add", "--", f"~/{path.name}")[0], rp.OK)
+
     def test_prints_the_log_folder(self):
         for command in ("items", "report"):
             self.assertIn(str(self.data), self.run_cmd(command)[1])
@@ -415,7 +646,8 @@ class Files(Base):
             run.return_value = mock.Mock(returncode=0, stdout=FULL.encode())
             self.assertEqual(self.run_cmd("add", "--", "-dash.pdf")[0], rp.OK)
         command = run.call_args[0][0]
-        self.assertTrue(command[2].startswith("/"))
+        self.assertTrue(command[-2].startswith("/"))
+        self.assertTrue(command[-2].endswith("/-dash.pdf"))
         self.assertNotIn("shell", run.call_args[1])
 
 
@@ -431,10 +663,32 @@ class Report(Base):
     def test_price_up_25_percent(self):
         self.add_ok(receipt("2026-01-01", item("Tea 8 oz", 4)))
         self.add_ok(receipt("2026-03-02", item("Tea 8 oz", 5), item("Jam 8 oz", 5)))
-        self.assertIn("up 25%", self.section("PRICE CHANGES"))
+        changes = self.section("PRICE CHANGES")
+        for text in ("regular price up 25%", "2026-01-01 at Whole Foods Market: $4.00 regular",
+                     "2026-03-02 at Whole Foods Market: $5.00 regular"):
+            self.assertIn(text, changes)
         basket = self.section("BASKET")
         self.assertIn("Up 25%", basket)
         self.assertIn("1 of 2 items", basket)
+
+    def test_older_receipt_added_later(self):
+        self.add_ok(receipt("2026-03-02", item("Tea 8 oz", 5)))
+        self.add_ok(receipt("2026-01-01", item("Tea 8 oz", 4)))
+        changes = self.section("PRICE CHANGES")
+        self.assertIn("regular price up 25%", changes)
+        self.assertLess(changes.index("2026-01-01"), changes.index("2026-03-02"))
+
+    def test_basket_counts_every_item_and_quantity(self):
+        self.add_ok(receipt("2026-01-01", item("Tea 8 oz", 4, quantity=2), item("Jam 8 oz", 10)))
+        self.add_ok(receipt("2026-03-02", item("Tea 8 oz", 5), item("Jam 8 oz", 11, quantity=3)))
+        # 2 x $4 + $10 = $18 then. 2 x $5 + $11 = $21 now.
+        self.assertIn("Up 17%: $18.00 then, $21.00 now", self.section("BASKET"))
+        self.assertIn("2 of 2 items", self.section("BASKET"))
+
+    def test_free_before(self):
+        self.add_ok(receipt("2026-01-01", item("Tea 8 oz", 0)))
+        self.add_ok(receipt("2026-03-02", item("Tea 8 oz", 5)))
+        self.assertIn("was free before", self.section("PRICE CHANGES"))
 
     def test_too_close_for_a_basket(self):
         self.add_ok(receipt("2026-01-01", item("Tea 8 oz", 4)))
@@ -453,7 +707,18 @@ class Report(Base):
     def test_weight_bought_is_not_a_price_change(self):
         self.add_ok(receipt("2026-01-01", item("Moon Roast", 4.30, quantity=1.81, paid=7.78, size=1, unit="lb"), subtotal=7.78))
         self.add_ok(receipt("2026-03-02", item("Moon Roast", 4.30, quantity=0.93, paid=4.00, size=1, unit="lb"), subtotal=4.00))
-        self.assertIn("regular price no change, price paid no change", self.section("PRICE CHANGES"))
+        self.assertIn("Items with no price change: 1.", self.section("PRICE CHANGES"))
+        code, out = self.run_cmd("report", "--all")
+        self.assertIn("regular price no change, price paid no change", out)
+        self.assertIn("$4.30/lb", out)
+
+    def test_rounding_on_a_sale_by_weight_is_not_a_change(self):
+        for date, weight, paid, regular in (("2026-01-01", 1.81, 5.97, 7.78), ("2026-03-02", 0.93, 3.07, 4.00)):
+            roast = item("Moon Roast", 4.30, quantity=weight, promotion=round(regular - paid, 2), paid=paid, size=1, unit="lb")
+            self.add_ok(receipt(date, roast, subtotal=regular))
+        self.assertIn("Items with no price change: 1.", self.section("PRICE CHANGES"))
+        self.add_ok(receipt("2026-04-01", item("Moon Roast", 4.30, promotion=0.90, size=1, unit="lb")))
+        self.assertIn("price paid up 3", self.section("PRICE CHANGES"))
 
     def test_store_gap_is_not_a_price_change(self):
         self.add_ok(receipt("2026-01-01", item("Tea 8 oz", 4)))
@@ -489,6 +754,118 @@ class Report(Base):
             self.assertIn(text, swaps)
         self.assertNotIn("down", self.report())
 
+    def test_units_convert(self):
+        for n, (a, b) in enumerate((("1 kg", "35.274 oz"), ("1000 g", "1 kg"), ("1 l", "33.814 fl oz"),
+                                    ("1000 ml", "1 l"), ("2 pt", "1 qt"), ("4 qt", "1 gal"), ("16 oz", "1 lb")), 1):
+            with self.subTest(a=a, b=b):
+                self.data = self.root / f"units{n}"
+                self.add_ok(receipt("2026-01-01", item(f"Moon {a}", 9), item(f"Sun {b}", 6)))
+                self.run_cmd("link", 1, 2, "--as", "similar")
+                self.assertIn(f"similar item: Sun {b}: 33% cheaper per unit", self.section("SWAPS"))
+
+    def test_same_link_gives_a_short_name_its_size(self):
+        self.add_ok(receipt("2026-01-01", item("Moon Milk 64 fl oz", 4)))
+        self.add_ok(receipt("2026-02-15", item("Moon Milk 64 fl oz", 5)))
+        self.add_ok(receipt("2026-03-02", item("MN MLK", 6)))
+        self.assertIn("up 25%", self.section("PRICE CHANGES"))
+        self.run_cmd("link", 1, 2, "--as", "same")
+        self.assertIn("regular price up 50%, price paid up 50%", self.section("PRICE CHANGES"))
+        self.assertIn("Up 50%", self.section("BASKET"))
+        self.add_ok(receipt("2026-03-02", item("MNMK", 3), store="B Mart"), "--new-store")
+        self.run_cmd("link", 1, 3, "--as", "same")
+        self.assertIn("B Mart is 50% cheaper", self.section("CHEAPER STORES"))
+
+    def test_same_link_with_different_sizes_is_never_guessed(self):
+        self.add_ok(receipt("2026-01-01", item("Moon Milk 64 fl oz", 4), item("Moon Milk 32 fl oz", 3)))
+        self.add_ok(receipt("2026-03-02", item("MN MLK", 6)))
+        self.run_cmd("link", 1, 3, "--as", "same")
+        self.run_cmd("link", 2, 3, "--as", "same")
+        changes = self.section("PRICE CHANGES")
+        self.assertIn("can't be compared", changes)
+        self.assertNotIn("%", changes)
+
+    def test_the_persons_size_fixes_one_read_from_the_name(self):
+        self.add_ok(receipt("2026-01-01", item("Tea 8 oz", 4), item("Moon Apples", 2, size=1, unit="lb")))
+        self.add_ok(receipt("2026-03-02", item("Tea 8 oz", 5), item("Moon Apples", 3, size=1, unit="lb")))
+        self.assertNotIn("size stays", self.run_cmd("name", 1, self.write({"name": "Tea", "size": 80, "unit": "oz"}))[1])
+        self.assertIn("5.0\u00a2/oz", self.section("PRICE CHANGES"))
+        self.assertIn("The size stays sold by the lb",
+                      self.run_cmd("name", 2, self.write({"name": "Apples", "size": 3, "unit": "lb"}))[1])
+        self.assertIn("$2.00/lb", self.section("PRICE CHANGES"))
+
+    def test_one_pound_package_is_not_sold_by_weight(self):
+        out = self.add_ok(receipt("2026-01-01", item("Butter 1 lb", 4)))
+        self.assertIn("Butter 1 lb | 1 lb |", out)
+
+    def test_short_names_never_match_across_stores_alone(self):
+        self.add_ok(receipt("2026-01-01", item("ORG MLK", 5)))
+        self.add_ok(receipt("2026-01-01", item("ORG MLK", 4), store="B Mart"), "--new-store")
+        self.run_cmd("name", 1, self.write({"name": "Whole milk", "size": 1, "unit": "gal"}))
+        self.run_cmd("name", 2, self.write({"name": "Oat milk", "size": 64, "unit": "fl oz"}))
+        self.assertIn("None yet", self.section("CHEAPER STORES"))
+
+    def test_different_names_from_the_person_split_a_match(self):
+        self.add_ok(receipt("2026-01-01", item("MLK 64 fl oz", 5)))
+        self.add_ok(receipt("2026-01-01", item("MLK 64 fl oz", 4), store="B Mart"), "--new-store")
+        self.assertIn("20% cheaper", self.section("CHEAPER STORES"))
+        self.run_cmd("name", 1, self.write({"name": "Whole milk"}))
+        self.run_cmd("name", 2, self.write({"name": "Oat milk"}))
+        self.assertIn("None yet", self.section("CHEAPER STORES"))
+
+    def test_many_stores_give_one_entry(self):
+        for n, price in enumerate((5, 4, 8, 6), 1):
+            self.add_ok(receipt("2026-01-01", item("Tea 8 oz", price), store=f"Mart {n}"), "--new-store")
+        stores = self.section("CHEAPER STORES")
+        self.assertEqual(stores.count("- "), 1)
+        self.assertIn("Mart 2 is 50% cheaper per unit than Mart 3", stores)
+        self.assertIn("Stores in between: 2.", stores)
+        everything = self.run_cmd("report", "--all")[1]
+        self.assertTrue(all(f"at Mart {n}" in everything.split("CHEAPER STORES")[1] for n in (1, 2, 3, 4)))
+
+    def test_only_a_same_link_counts_across_stores(self):
+        self.add_ok(receipt("2026-01-01", item("Sun Tea 8 oz", 5, promotion=1), complete=False), "--confirmed")
+        self.add_ok(receipt("2026-01-01", item("Moon Tea 8 oz", 3), store="B Mart"), "--new-store")
+        self.run_cmd("link", 1, 2, "--as", "similar")
+        self.assertIn("None yet", self.section("CHEAPER STORES"))
+        swaps = self.section("SWAPS")
+        for text in ("similar item: Moon Tea 8 oz: 40% cheaper per unit [unverified]", "50.0\u00a2/oz paid"):
+            self.assertIn(text, swaps)
+        self.run_cmd("link", 2, 1, "--as", "same")
+        self.assertIn("[unverified]", self.section("CHEAPER STORES"))
+        self.assertIn("None yet", self.section("SWAPS"))
+        self.assertEqual(len(rp.read_rows(self.data / "item-links.csv", rp.LINK_COLS)), 1)
+
+    def test_a_pair_with_no_size_says_so(self):
+        self.add_ok(receipt("2026-01-01", item("Moon Soup 16 oz", 4), item("MYSTERY", 5)))
+        self.run_cmd("link", 1, 2, "--as", "similar")
+        self.assertIn("can't compare, a size is missing", self.section("SWAPS"))
+        self.assertNotIn("%", self.section("SWAPS"))
+
+    def test_long_output_is_cut_and_the_biggest_change_comes_first(self):
+        count = rp.SHOW_ITEMS + 5
+        old = [item(f"Moon Tea {n} oz", 10) for n in range(1, count + 1)]
+        new = [item(f"Moon Tea {n} oz", 10 + n) for n in range(1, count + 1)]
+        out = self.add_ok(receipt("2026-01-01", *old))
+        self.assertIn(f"and {count - rp.SHOW_ROWS} more", out)
+        self.add_ok(receipt("2026-03-02", *new))
+        changes = self.section("PRICE CHANGES")
+        self.assertIn(f"Moon Tea {count} oz", changes.splitlines()[1])
+        self.assertEqual(changes.count("regular price"), rp.SHOW_CHANGES)
+        self.assertIn(f"and {count - rp.SHOW_CHANGES} more. Use report --all", changes)
+        self.assertEqual(self.run_cmd("report", "--all")[1].count("regular price up"), count)
+        self.assertIn(f"{count} of {count} items", self.section("BASKET"))
+        listed = self.run_cmd("items")[1]
+        self.assertEqual(len(listed.splitlines()), rp.SHOW_ITEMS + 1)
+        self.assertIn(f"use items --from {rp.SHOW_ITEMS + 1}", listed)
+        self.assertEqual(self.run_cmd("items", "--from", rp.SHOW_ITEMS + 1)[1].splitlines()[0][:4], "101.")
+        self.assertEqual(self.run_cmd("items", "--from", 0)[0], rp.PROBLEM)
+
+    def test_long_names_are_cut_on_screen_only(self):
+        name = "Moon " * 50 + "Tea 8 oz"
+        out = self.add_ok(receipt("2026-01-01", item(name, 4)))
+        self.assertNotIn(name, out)
+        self.assertEqual(self.log()[0]["item"], name)
+
     def test_never_compares_weight_with_volume(self):
         self.add_ok(receipt("2026-01-01", item("Moon Soup 16 oz", 4), item("Sun Soup 16 fl oz", 5)))
         self.run_cmd("link", 1, 2, "--as", "similar")
@@ -500,7 +877,7 @@ class Report(Base):
         self.add_ok(receipt("2026-01-01", item("MYSTERY", 4)))
         self.add_ok(receipt("2026-03-02", item("MYSTERY", 5)))
         changes = self.section("PRICE CHANGES")
-        self.assertIn("up 25%", changes)
+        self.assertIn("regular price up 25%, price paid up 25%", changes)
         self.assertIn("size missing", changes)
         self.assertNotIn("\u00a2", changes)
 
@@ -512,6 +889,15 @@ class Report(Base):
         self.assertIn("Whole Milk (printed: ORG MLK)", listed[0])
         self.assertNotIn("Whole Milk", listed[1])
         self.assertEqual(self.log()[0]["item"], "ORG MLK")
+
+    def test_a_new_answer_replaces_the_old_one(self):
+        self.add_ok(receipt("2026-01-01", item("ORG MLK", 4)))
+        for name in ("Whole Milk", "Oat Milk"):
+            answer = self.write({"name": name, "size": 1, "unit": "gal"}, self.data / "pending")
+            self.assertEqual(self.run_cmd("name", 1, answer)[0], rp.OK)
+            self.assertFalse(answer.exists())
+        self.assertEqual([n["plain_name"] for n in rp.load_names(self.data).values()], ["Oat Milk"])
+        self.assertNotIn("has no size", self.add_ok(receipt("2026-01-02", item("ORG MLK", 4))))
 
     def test_name_rejects_unsafe_answers(self):
         self.add_ok(receipt("2026-01-01", item("ORG MLK", 4)))
@@ -525,6 +911,10 @@ class Report(Base):
         self.add_ok(receipt("2026-03-02", item("Tea 8 oz", 5)))
         self.assertIn("[unverified]", self.section("PRICE CHANGES"))
         self.assertIn("[unverified]", self.section("BASKET"))
+
+    def test_unverified_prices_are_counted_with_one_trip(self):
+        self.add_ok(receipt("2026-01-01", item("Tea 8 oz", 4), item("Jam 8 oz", 4), complete=False), "--confirmed")
+        self.assertIn("Unverified: 2 prices come from incomplete receipts (Whole Foods Market on 2026-01-01)", self.report())
 
     def test_empty_log(self):
         self.assertIn("empty", self.report())

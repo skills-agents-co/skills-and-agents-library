@@ -35,6 +35,7 @@ Learn more: https://skillsandagents.co/skills/grocery-price-tracker/
 - **Keep personal details out.** Never copy a person's name, street address, order number, card digits, or barcode into any field.
 - **Wait for a yes** before you use `link`, `name`, `--confirmed`, `--new-store`, `--replace`, or `--separate`. The yes must come from the person in chat.
 - **Never put receipt text in a shell command.** Commands take file paths and numbers only.
+- **Run one command at a time.** Wait for each one to finish, even when the person shares many receipts.
 - **US dollars only.** If a receipt uses another currency, say that the skill can't track it, and save nothing.
 - **Use receipts only.** Never sign in to a store account, and never collect prices from a website.
 
@@ -56,7 +57,7 @@ Do this before you read the first receipt. The log must stay outside this skill'
 
 ## Privacy
 
-If the person asks what happens to a receipt, say this. Claude reads what you share, the same as anything else in the chat. The price log stays in your folder. It holds stores, dates, items, and prices, with no names, card digits, or street addresses.
+If the person asks what happens to a receipt, say this. Claude reads what you share, the same as anything else in the chat. The price log stays in your folder. It's meant to hold only stores, dates, items, and prices. I leave out names, card digits, and street addresses, and the script blocks the common forms of card numbers and addresses. It can't spot a person's name. A receipt that waits for an answer sits in the `pending` folder until it's saved or deleted.
 
 Never say that receipts stay on the person's computer. Never copy the log to a public place.
 
@@ -75,18 +76,20 @@ Run the script by its full path. Put single quotes around every path, and put `-
 python3 -B '<skill folder>/scripts/receipt_prices.py' --data-dir '<log folder>' add -- '<file>'
 ```
 
-`--data-dir` comes first in every command. It accepts `~`.
+`--data-dir` comes first in every command. Every path accepts `~`.
 
 | Command | What it does |
 |---|---|
 | `add [flags] -- '<file>'` | Checks a receipt and saves it. Takes a Whole Foods PDF or a JSON file. |
 | `parse-wfm -- '<file>'` | Shows what a Whole Foods PDF says. Saves nothing. |
-| `items` | Lists every logged item with a number. |
+| `items` | Lists logged items with numbers, 100 at a time. `items --from 101` shows the next ones. |
 | `link <number> <number> --as same\|size\|similar` | Saves a match the person confirmed. |
 | `name <number> -- '<json file>'` | Saves what a short name means. |
-| `report` | Shows price changes, the basket, cheaper stores, and swaps. |
+| `report` | Shows price changes, the basket, cheaper stores, and swaps. The biggest differences come first. |
 
-Exit code 0 means done. Exit code 1 means a problem, and the script saved nothing. Exit code 2 means the script needs an answer from the person.
+The script cuts long lists and says how many more there are. Add `--all` to `add`, `parse-wfm`, or `report` to see everything. Use it when the person asks about something the short list leaves out.
+
+Exit code 0 means done. Exit code 1 means a problem, and the script saved nothing. Exit code 2 means the script needs an answer from the person. If the message is "can't open file", the path to the script is wrong instead.
 
 ## Add a receipt
 
@@ -100,7 +103,7 @@ Exit code 0 means done. Exit code 1 means a problem, and the script saved nothin
 
 1. If the person hasn't shared it yet, tell them that you see everything they share. Suggest that they remove names and card digits first.
 2. If it's a PDF from another store, ask for a screenshot or the text.
-3. Read the receipt.
+3. Read one receipt at a time, and finish it before you start the next. If it has more than 300 items, stop. The skill can't save a receipt that long.
 4. Write a JSON file to the `pending` folder inside the log folder. Use a simple file name, such as `receipt-1.json`.
 5. Run `add` on that file. The script deletes it after a save.
 6. If the script doesn't save it and the person is done with it, delete that file.
@@ -122,6 +125,7 @@ The JSON format:
 - **Names:** Copy them as printed, even short ones like "ORG WHL MLK".
 - **Sizes:** Leave out `size` and `unit` when the size is in the name. The script reads it. Add them when the receipt prints the size somewhere else on the line.
 - **Items sold by weight:** Set `size` to 1 and `unit` to `lb`. Put the weight in `quantity` and the price per pound in `regular_price`.
+- **Several for one price, such as 3 for $5.00:** Set `quantity` to 3, `regular_price` to 1.67, and `paid` to 5.00. The script allows for the rounding.
 - **Units:** oz, lb, g, kg, fl oz, pt, qt, gal, ml, l, ct.
 - **Fees:** Put bag fees, bottle deposits, and other charges in `fees`. They're never items.
 - **`branch`:** Use a neighborhood, a city, or a store number. Never use a street address. Leave it out if you don't know it.
@@ -132,7 +136,8 @@ The JSON format:
 ### When the script stops
 
 - **The numbers don't match (exit 1).** Read the receipt again once. If you misread something, fix it and run `add` again. If the receipt really says that, tell the person which number is off and by how much. Don't save it.
-- **The receipt is incomplete (exit 2).** Ask for the rest of the receipt first. If there isn't any, show the items and ask if they're right. After a yes, add `--confirmed`. Those rows stay marked "unverified".
+- **A field looks like a personal detail (exit 1).** Take the detail out of the JSON file right away, and run `add` again. If you can't, delete the file. If the field is only a product name, ask the person what to call it.
+- **The receipt is incomplete (exit 2).** Ask for the rest of the receipt first. If there isn't any, show the items and ask if they're right. If the script cut the list, use `--all` first. After a yes, add `--confirmed`. Those rows stay marked "unverified".
 - **The store is new (exit 2).** Show the stores in the log. Ask if this is one of them or a new one. If it's one of them, use that name in the JSON. If it's new, add `--new-store`.
 - **The log already has this store and date (exit 2).** Show both lists and ask if it's the same trip. Use `--replace` for the same trip, which removes all the older rows from that store and date. Use `--separate` for a different trip.
 
@@ -142,8 +147,9 @@ Ask all the open questions in one message.
 
 - Tell the person how many items you saved, whether the totals match, and which folder holds the log.
 - The script may say an item has no size, or more than one. Ask the person for the total size.
+- After `--replace`, the script may say that a saved link or name no longer matches. Tell the person, and ask before you save it again.
 - For a short name, look for the same product in the `items` list. Suggest a `same` link if there is one.
-- If there's no match, ask what the item is. Write the answer to the `pending` folder as `{"name": "Organic whole milk", "size": 64, "unit": "fl oz"}`. Then run `name`. Leave out `size` and `unit` if the person doesn't know.
+- If there's no match, ask what the item is. Write the answer to the `pending` folder as `{"name": "Organic whole milk", "size": 64, "unit": "fl oz"}`. Then run `name`. Leave out `size` and `unit` if the person doesn't know. The person's size also corrects one that the script read from the name.
 
 ## Suggest links
 
@@ -153,20 +159,21 @@ Don't compare the pair's prices yourself, not even per ounce. After the yes and 
 
 | Kind | Use it for | Example |
 |---|---|---|
-| `same` | One product with two printed names, in the same size | "Organic Whole Milk 64 fl oz" and "ORG WHL MLK" |
+| `same` | One product with two printed names, in the same size. A short name then gets the other one's size. | "Organic Whole Milk 64 fl oz" and "ORG WHL MLK" |
 | `size` | One product in two sizes | Oat crackers in 8 oz and 20 oz |
 | `similar` | Two products that could replace each other | Two brands of peanut butter |
 
-Run `items` right before each `link` or `name`, because the numbers can change after an `add`.
+Run `items` once after the last `add`. Its numbers stay the same for every `link` and `name` until the next `add`.
 
 ## Give the report
 
 1. Run `report`.
 2. Start with the answer in one or two plain sentences. Then show the parts that have something in them. Give the dates and prices behind each change.
 3. Say that prices come from past receipts, not today's shelf.
-4. Name the lines that the script marks unverified.
+4. Name the lines that the script marks unverified. If the top of the report counts unverified prices, say that too.
 5. Keep the regular price and the price paid apart. A sale that ends isn't a price increase.
-6. If the basket says "Not enough history yet", say so. Don't give a percentage. Suggest older receipts that have the same items.
+6. If the person asks about an item that isn't listed, run `report --all`.
+7. If the basket says "Not enough history yet", say so. Don't give a percentage. Suggest older receipts that have the same items.
 
 The basket number uses only items bought at the same store chain at least 28 days apart.
 

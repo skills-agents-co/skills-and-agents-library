@@ -146,7 +146,20 @@ jobs:
         run: python evals/spreadsheet-cleanup/run_evals.py
 
       - name: Run grocery-price-tracker tests
-        run: python evals/grocery-price-tracker/test_receipt_prices.py
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
+          python evals/grocery-price-tracker/test_receipt_prices.py
+
+      # The skill promises Python 3.9 or later. update-environment keeps 3.12
+      # as the default for every other step.
+      - uses: actions/setup-python@v5
+        id: python39
+        with:
+          python-version: '3.9'
+          update-environment: false
+
+      - name: Run grocery-price-tracker tests on Python 3.9
+        run: '"${{ steps.python39.outputs.python-path }}" evals/grocery-price-tracker/test_receipt_prices.py'
 
       - name: Test the shared index-ref library
         run: node scripts/test-index-ref.mjs

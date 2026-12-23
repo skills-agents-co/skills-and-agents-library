@@ -145,6 +145,9 @@ jobs:
       - name: Run spreadsheet-cleanup evals
         run: python evals/spreadsheet-cleanup/run_evals.py
 
+      - name: Run grocery-price-tracker tests
+        run: python evals/grocery-price-tracker/test_receipt_prices.py
+
       - name: Test the shared index-ref library
         run: node scripts/test-index-ref.mjs
 

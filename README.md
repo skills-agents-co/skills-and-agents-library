@@ -50,6 +50,7 @@ Swap `financial-pulse` for any plugin listed in [`.claude-plugin/marketplace.jso
 | **Log an email thread's deal-flow or portfolio update** against the people and companies you track — one dated log entry, one mention line per entity named, never a sent or drafted reply | [`email-agent/`](./email-agent) | skill |
 | **Get a weekly fantasy football brief** — start/sit calls, waiver pickups with a FAAB bid, trade advice, and dynasty push-or-rebuild checks for ESPN, Sleeper, or Yahoo leagues, through the Flaim connector | [`fantasy-football-weekly/`](./fantasy-football-weekly) | skill |
 | **Lower a household bill** - drop in an internet, mobile, energy, insurance, or subscription bill and get one recommendation, the first-year math, and a call script | [`lower-my-bill/`](./lower-my-bill) | skill |
+| **Track what your groceries cost** - share receipts from any store and see which prices really went up, which store is cheaper, and which size or swap saves money | [`grocery-price-tracker/`](./grocery-price-tracker) | skill |
 | ~~File for unemployment insurance~~ (deprecated, no longer maintained) | [`unemployment-guide/`](./unemployment-guide) | skill |
 
 More skills land here regularly. **[Star or watch this repo](https://github.com/skills-agents-co/skills-and-agents-library)** or follow the [catalog](https://skillsandagents.co) to catch new releases.

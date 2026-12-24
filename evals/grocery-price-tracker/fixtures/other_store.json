@@ -1,0 +1,10 @@
+{
+  "store": "Corner Test Mart", "branch": "Store 12", "date": "2026-03-02",
+  "subtotal": 12.50, "subtotal_basis": "after_promotions", "item_savings": 1.00,
+  "order_discount": 2.00, "tax": 0.45, "fees": 0.05, "total": 11.00, "complete": true,
+  "items": [
+    {"name": "MOONBEAM FIZZ 32 FZ", "quantity": 1, "regular_price": 6.00, "promotion": 1.00, "paid": 5.00},
+    {"name": "ORG WHL MLK", "quantity": 1, "regular_price": 4.50, "paid": 4.50},
+    {"name": "BANANAS", "size": 1, "unit": "lb", "quantity": 2, "regular_price": 1.50, "paid": 3.00}
+  ]
+}

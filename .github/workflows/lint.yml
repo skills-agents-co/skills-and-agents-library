@@ -183,3 +183,25 @@ jobs:
 
       - name: Run the README's documented install command as written
         run: bash scripts/test-readme-install.sh
+
+  # The skill promises Python 3.9 or later. ubuntu-latest no longer has a 3.9
+  # build, so this job pins the last image that does. It's a job of its own, so
+  # a failed poppler install can't stop the checks for other skills.
+  grocery-price-tracker:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.9', '3.12']
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Run grocery-price-tracker tests
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq poppler-utils
+          python evals/grocery-price-tracker/test_receipt_prices.py

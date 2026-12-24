@@ -45,5 +45,17 @@
     "generated": [
       "plugins/productivity-skills/skills/resume-tailor/scripts/requirements.txt"
     ]
+  },
+  {
+    "source": "grocery-price-tracker/SKILL.md",
+    "generated": [
+      "plugins/finance-skills/skills/grocery-price-tracker/SKILL.md"
+    ]
+  },
+  {
+    "source": "grocery-price-tracker/scripts/receipt_prices.py",
+    "generated": [
+      "plugins/finance-skills/skills/grocery-price-tracker/scripts/receipt_prices.py"
+    ]
   }
 ]

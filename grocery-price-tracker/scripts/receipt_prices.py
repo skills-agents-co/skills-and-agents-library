@@ -954,12 +954,19 @@ def cmd_name(args, data):
     with locked(data):
         row = pick(list_items(read_log(data)), args.number)
         names = load_names(data)
-        names[item_key(row)] = {"store": row["store"], "item": row["item"], "plain_name": name,
-                                "size": plain(size), "unit": unit}
+        saved = {"size": plain(size), "unit": unit}
+        old = names.get(item_key(row))
+        kept = not size and old and old["size"]
+        if kept:
+            saved = {c: old[c] for c in saved}
+        names[item_key(row)] = {"store": row["store"], "item": row["item"], "plain_name": name, **saved}
         write_rows(data / "item-names.csv", NAME_COLS, names.values())
         args.saved = True
     remove_pending(path, data, seen)
     print(f"Saved the name for {shorten(row['item'])} at {shorten(row['store'])}: {shorten(name)}.")
+    if kept and takes_answer(row):
+        print(f"Kept the size you gave before: {saved['size']} {saved['unit']}. If that's wrong, save the name again "
+              "with the right size.")
     if size and not takes_answer(row) and (plain(size), unit) != (row["size"], row["unit"]):
         print(f"The size stays {show_size(row)}, because the receipt printed it. If that's wrong, fix the receipt "
               "and add it again with --replace.")

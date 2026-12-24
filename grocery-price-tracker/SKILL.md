@@ -153,7 +153,7 @@ Ask all the open questions in one message.
 - The script may say an item has no size, or more than one. Ask the person for the total size.
 - After `--replace`, the script may say that a saved link or name no longer matches. Tell the person, and ask before you save it again.
 - After the last receipt, run `items` once. For each short name, look for the same product in the list. Suggest a `same` link if there is one.
-- If there's no match, ask what the item is. Write the answer to a new file in the `pending` folder, as `{"name": "Organic whole milk", "size": 64, "unit": "fl oz"}`. Then run `name`. Leave out `size` and `unit` if the person doesn't know. The person's size also corrects one that the script read from the name.
+- If there's no match, ask what the item is. Write the answer to a new file in the `pending` folder, as `{"name": "Organic whole milk", "size": 64, "unit": "fl oz"}`. Then run `name`. Leave out `size` and `unit` if the person doesn't know. The script then keeps any size they gave before. The person's size also corrects one that the script read from the name.
 
 ## Suggest links
 

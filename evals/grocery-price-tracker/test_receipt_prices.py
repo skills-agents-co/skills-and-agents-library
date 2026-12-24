@@ -1463,6 +1463,27 @@ class Report(Base):
         out = self.add_ok(receipt("2026-01-01", item("Butter 1 lb", 4)))
         self.assertIn("Butter 1 lb | 1 lb |", out)
 
+    def test_a_new_name_keeps_the_size_the_person_gave(self):
+        self.add_ok(receipt("2026-01-01", item("MN MLK", 8)))
+        self.run_cmd("name", 1, self.write({"name": "Moon Milk", "size": 64, "unit": "fl oz"}))
+        code, out = self.run_cmd("name", 1, self.write({"name": "Moon Whole Milk"}))
+        self.assertEqual(code, rp.OK)
+        self.assertIn("Kept the size you gave before: 64 fl oz.", out)
+        self.assertIn("12.5\u00a2", self.run_cmd("report", "--item", 1)[1])
+        out = self.run_cmd("name", 1, self.write({"name": "Moon Whole Milk", "size": 32, "unit": "fl oz"}))[1]
+        self.assertNotIn("Kept", out)
+        self.assertIn("25.0\u00a2", self.run_cmd("report", "--item", 1)[1])
+
+    def test_a_new_name_says_nothing_about_a_size_it_never_had(self):
+        self.add_ok(receipt("2026-01-01", item("MN MLK", 8)))
+        for name in ("Moon Milk", "Moon Whole Milk"):
+            self.assertNotIn("Kept", self.run_cmd("name", 1, self.write({"name": name}))[1])
+
+    def test_a_kept_size_is_not_named_when_the_receipt_printed_one(self):
+        self.add_ok(receipt("2026-01-01", item("MN BTR", 4, size=8, unit="oz")))
+        self.run_cmd("name", 1, self.write({"name": "Butter", "size": 1, "unit": "lb"}))
+        self.assertNotIn("Kept", self.run_cmd("name", 1, self.write({"name": "Moon Butter"}))[1])
+
     def test_short_names_never_match_across_stores_alone(self):
         self.add_ok(receipt("2026-01-01", item("ORG MLK", 5)))
         self.add_ok(receipt("2026-01-01", item("ORG MLK", 4), store="B Mart"), "--new-store")

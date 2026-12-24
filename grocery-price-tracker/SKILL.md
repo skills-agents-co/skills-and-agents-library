@@ -143,7 +143,7 @@ With each question, the script prints a code, such as `--code 123456`. After the
 - **A field looks like a personal detail (exit 1).** Take the detail out of the JSON file right away, and run `add` again. If you can't, delete the file. If the field is only a product name, ask the person what to call it.
 - **The receipt is incomplete (exit 2).** Ask for the rest of the receipt first. If there isn't any, show the items and ask if they're right. If the script cut the list, use `--from` to see the rest first. After a yes, add `--confirmed`. Those rows stay marked "unverified".
 - **The store is new (exit 2).** Show the stores in the log. Ask if this is one of them or a new one. If it's one of them, use that name in the JSON. If it's new, add `--new-store`.
-- **The log already has this store and date (exit 2).** Show both lists and ask if it's the same trip. Tell the person which older items `--replace` would delete. Use `--replace` only when this receipt has the whole trip. It deletes the older rows from one branch and keeps the others. Use `--separate` for a different trip, or for another part of the same trip.
+- **The log already has this store and date (exit 2).** Show both lists and ask if it's the same trip. Tell the person which older items `--replace` would delete. Use `--replace` only when this receipt has the whole trip, such as a corrected copy. It deletes the older rows from one branch and keeps the others. Use `--separate` for a different trip, or for another part of the same trip.
 
 Ask all the open questions in one message.
 

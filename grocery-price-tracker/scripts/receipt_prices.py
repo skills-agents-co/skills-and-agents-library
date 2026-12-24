@@ -117,15 +117,20 @@ STREET_ENDS = (rf"{NAME_WORD}{{0,3}}\s+{STREET_WORD}\.?\s*"
 STREET_SHORT = rf"{NAME_WORD}{{0,3}}\s+(?:ave|blvd|rd|ln|hwy|pkwy|tpke|expy)\b"
 # Right after a size, these start a brand more often than they end a street, as in "6 ct St Pierre Buns".
 STREET_NEXT = rf"\s+(?!(?:st|dr|way|square)\b){STREET_WORD}"
-# Food names that use a street word, and brand names that start with a number.
+STATE = (r"(?:a[klrz]|c[aot]|d[ce]|fl|ga|hi|i[adln]|k[sy]|la|m[adeinost]|n[cdehjmvy]|o[hkr]|pa|ri|s[cd]|t[nx]|ut|v[at]"
+         r"|w[aivy])\b")
+# Food names that use a street word, and brand names that start with a number. A brand doesn't count when the rest of a
+# street name or a state comes next, as in "99 Dr Brown's Way" or "99 Fixture St Pierre SD".
 FOOD_STREET_RE = re.compile(
     r"\b(?:rocky\s+road|pike\s+place|milky\s+way|sesame\s+street|street\s+(?:corn|tacos?|food)|krispies?\s+squares?"
     r"|trail\s+(?:mix|bars?)|365\s+(?:by\s+whole\s+foods|everyday\s+value|organic)"
-    r"|(?:st\.?\s+(?:louis|dalfour|pierre|agur|emilion)|dr\.?\s+(?:pepper|bronner|praeger|brown(?:['\u2019]?s)?))"
-    rf"(?!\s+{STREET_WORD}|{STREET_ENDS}|{STREET_SHORT}))\b", re.I)
+    r"|(?:st\.?\s+(?:louis|dalfour|pierre|agur|emilion)|dr\.?\s+(?:pepper|bronner|praeger|brown)(?:['\u2019]?s)?)"
+    rf"(?!['\u2019]|,?\s+{STATE}|\s+{STREET_WORD}|{STREET_ENDS}|{STREET_SHORT}))\b", re.I)
 # Sizes that come before a name, as in "16 oz Moon Lane Butter". Units that often start a street name stay out of this
 # list, as in "99 L Street", "99 Pt Pleasant Ave", and "99 Pound Ridge Rd". The others stay in the text when the next
 # words look like the rest of a street name, as in "99 Pack Creek Rd". "99 Pk Ave" and "99 ML King Blvd" aren't sizes.
+# Known misses: "99 PACK ST TESTVILLE" looks the same as "6 ct St Moonbeam Rolls", and "99 Pack Creek Road Testville"
+# looks the same as "6 pack Moon Road Ale".
 PLAIN_SIZE_RE = re.compile(
     r"(?<![\d./])\d+(?:\.\d+)?[\s-]*(?:(?:fl\.?\s*oz|fz|oz|ounces?|lbs?|kg)\b"
     rf"|(?:(?:pack|gal|gallons?|quarts?|pint)\b(?!{STREET_SHORT})|(?:ct|qt)\b|pk\b(?!\s+{STREET_WORD}))"
@@ -701,16 +706,30 @@ def older_trip(same_day, branch):
     return next(iter(trips.values())) if len(trips) == 1 else None
 
 
-def same_day_question(same_day, old, rows):
+def rows_to_lose(old, rows):
+    """The older rows that this receipt doesn't have. An item that was bought twice counts twice."""
+    left, gone = Counter(map(row_ident, rows)), []
+    for row in old or []:
+        if left[row_ident(row)]:
+            left[row_ident(row)] -= 1
+        else:
+            gone.append(shorten(row["item"]))
+    return gone
+
+
+def same_day_question(same_day, old, rows, gone):
     text = f"The log already has {len(same_day)} items from this store on this date."
     if old is None:
         return (f"{text} They come from several branches, and this receipt's branch isn't one of them. A different "
-                "trip? Use --separate. The same trip? Use the branch name from the log in the JSON file."), []
-    new = {row_ident(row) for row in rows}
-    gone = [shorten(row["item"]) for row in old if row_ident(row) not in new]
-    text += (f" A different trip, or another part of the same trip? Use --separate. The same items again? Use "
-             f"--replace. It deletes {len(old)} older rows from {shorten(old[0]['branch']) or 'a trip with no branch'}")
-    return text + (f", and {len(gone)} of them aren't on this receipt." if gone else "."), gone
+                "trip? Use --separate. The same trip? Use the branch name from the log in the JSON file.")
+    mine, theirs = rows[0]["branch"], old[0]["branch"]
+    if mine and theirs and key(mine) != key(theirs):
+        text += f" Those are from {shorten(theirs)}, and this receipt says {shorten(mine)}."
+    text += (f" A different trip, or another part of the same trip? Use --separate. A corrected or fuller copy of the "
+             f"same trip? Use --replace. It deletes {len(old)} older rows from "
+             f"{shorten(theirs) or 'a trip with no branch'}")
+    return text + (f", and {len(gone)} of them aren't on this receipt. If those rows are from more than one trip, it "
+                   "deletes all of those trips." if gone else ".")
 
 
 def save_receipt(args, data, receipt, source, path, seen):
@@ -719,20 +738,24 @@ def save_receipt(args, data, receipt, source, path, seen):
     rows = receipt_rows(receipt, source)
     same_day = [r for r in log if key(r["store"]) == key(receipt["store"]) and r["_date"] == receipt["date"]]
     old, code = older_trip(same_day, receipt["branch"]), yes_code(receipt, same_day)
+    gone, stale = rows_to_lose(old, rows), bool(args.code) and args.code != code
     if args.code != code:
-        if args.code:
-            print("The code doesn't match. This receipt or the log changed after the question, so ask again.")
         args.confirmed = args.new_store = args.replace = args.separate = False
-    if same_day and not args.separate and not args.replace:
+    if same_day and not args.separate and not args.replace and not stale:
         upgrade = receipt["complete"] and any("unverified" in r["flags"] for r in same_day)
         branches = {key(r["branch"]) for r in same_day if r["branch"]}
         elsewhere = receipt["branch"] and branches and key(receipt["branch"]) not in branches
-        if not upgrade and not elsewhere and not Counter(map(match_key, rows)) - Counter(map(match_key, same_day)):
+        # A complete receipt with fewer items than the log can be a corrected one, so that gets a question.
+        fewer = receipt["complete"] and gone
+        if not (upgrade or elsewhere or fewer or Counter(map(match_key, rows)) - Counter(map(match_key, same_day))):
             print("Nothing saved. Every item on this receipt is already in the log. If the person says it's a "
                   f"different trip, use --separate --code {code}.")
             return OK
 
     asks = []
+    if stale:
+        asks.append("The code doesn't match. This receipt or the log changed after the question. Are these items "
+                    "right?")
     if not receipt["complete"] and not args.confirmed:
         asks.append("This receipt is incomplete, so some items may be missing. Are these items right? "
                     "If yes, use --confirmed. They'll be marked unverified.")
@@ -749,15 +772,14 @@ def save_receipt(args, data, receipt, source, path, seen):
             listed += f", and {len(known) - SHOW_CHANGES} more"
         asks.append(f"{shorten(receipt['store'])} is a new store. Stores in the log: {listed}. "
                     "If it's really new, use --new-store.")
-    gone = []
-    if same_day and not args.separate and (not args.replace or old is None):
-        question, gone = same_day_question(same_day, old, rows)
-        asks.append(question)
+    same_day_open = same_day and not args.separate and (not args.replace or old is None)
+    if same_day_open:
+        asks.append(same_day_question(same_day, old, rows, gone))
     if asks:
         print("Nothing saved yet. Questions for the person:")
         print("\n".join(f"  ? {a}" for a in asks))
         print(f"After a yes, run the same command with the flags and --code {code}.")
-        if gone:
+        if same_day_open and gone:
             print("These older items aren't on this receipt, so --replace would delete them:")
             show_capped(gone, "-")
         print("On this receipt:")
